@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lux-society/society/internal/api"
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/api"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func TestHTTPAPIAuthAntiSpoofingAndDashboard(t *testing.T) {
@@ -22,7 +22,7 @@ func TestHTTPAPIAuthAntiSpoofingAndDashboard(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	ctx := context.Background()
-	raw := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 55, Count: 4})
+	raw := genome.GenerateCitizens(genome.GenerateOptions{Seed: 55, Count: 4})
 	for _, c := range raw {
 		if _, err := st.CreateCitizen(ctx, c); err != nil {
 			t.Fatal(err)

@@ -12,11 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 const (
-	// WorldviewWindowTicks defines a 1-day Lux window (4 ticks/day) for worldview edit rate-limiting.
+	// WorldviewWindowTicks defines a 1-day society window (4 ticks/day) for worldview edit rate-limiting.
 	WorldviewWindowTicks = 4
 	// MaxWorldviewEditsPerWindow prevents rapid persona drift / homogenization.
 	MaxWorldviewEditsPerWindow = 2

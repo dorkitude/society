@@ -71,7 +71,7 @@ var (
 	ErrReservationClosed = errors.New("spend reservation not found or already finalized")
 )
 
-// Ledger owns Lux's immutable double-entry credit conservation ledger, Apothecary potions,
+// Ledger owns the society's immutable double-entry credit conservation ledger, Apothecary potions,
 // and real-world USD budget governor.
 // Note: monthlyCapMicro == 0 enforces a strict $0 freeze (never unlimited).
 type Ledger struct {
@@ -367,12 +367,12 @@ func (l *Ledger) VerifyConservation(ctx context.Context) error {
 	return nil
 }
 
-// MintToTreasury mints new credits from the Federal Reserve into Lux's Treasury.
+// MintToTreasury mints new credits from the Federal Reserve into the society's Treasury.
 func (l *Ledger) MintToTreasury(ctx context.Context, amount int64, reason string, tick int64) (string, error) {
 	return l.Transfer(ctx, AccountFedIssuance, AccountTreasury, amount, "FED_MINT: "+reason, tick, "")
 }
 
-// BurnFromTreasury permanently removes credits from Lux's Treasury back to the Federal Reserve.
+// BurnFromTreasury permanently removes credits from the society's Treasury back to the Federal Reserve.
 func (l *Ledger) BurnFromTreasury(ctx context.Context, amount int64, reason string, tick int64) (string, error) {
 	return l.Transfer(ctx, AccountTreasury, AccountFedIssuance, amount, "FED_BURN: "+reason, tick, "")
 }
@@ -397,7 +397,7 @@ func (l *Ledger) MonthlySpendMicroUSD(ctx context.Context, monthKey string) (int
 	return total, err
 }
 
-// PriceMultiplier computes Lux's macroeconomic inflation multiplier based on monthly USD burn:
+// PriceMultiplier computes the society's macroeconomic inflation multiplier based on monthly USD burn:
 // - 0% to 70% burn -> 1.0x
 // - 70% to 95% burn -> scales smoothly from 1.0x up to 3.0x
 // - >=95% burn or $0 cap -> 3.0x
@@ -584,6 +584,25 @@ func (l *Ledger) BuyPotion(ctx context.Context, citizenID string, kind PotionKin
 		return 0, err
 	}
 	return price, nil
+}
+
+// ActivateShopPotion grants an active potion after payment & scarce NPC shop stock consumption already succeeded.
+func (l *Ledger) ActivateShopPotion(ctx context.Context, citizenID string, kind PotionKind, currentTick, durationTicks int64, charges int) error {
+	citizenID = strings.TrimSpace(citizenID)
+	if citizenID == "" || !ValidPotionKind(kind) {
+		return ErrInvalidPotion
+	}
+	if durationTicks <= 0 {
+		durationTicks = 2
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	expiresAt := currentTick + durationTicks - 1
+	_, err := l.writer.ExecContext(ctx, `
+		INSERT INTO active_potions (id, citizen_id, kind, expires_at_tick, remaining_charges, purchased_tick, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"pot-"+uuid.NewString(), citizenID, string(kind), expiresAt, charges, currentTick, now,
+	)
+	return err
 }
 
 // HasActivePotion reports whether citizenID currently has an active (unexpired, non-empty) potion of kind.

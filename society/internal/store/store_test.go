@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func openMemoryStore(t *testing.T) *store.Store {
@@ -27,7 +27,7 @@ func openMemoryStore(t *testing.T) *store.Store {
 
 func openWALStore(t *testing.T) *store.Store {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "lux.db")
+	dbPath := filepath.Join(t.TempDir(), "society.db")
 	s, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("open WAL store: %v", err)
@@ -40,7 +40,7 @@ func TestCitizenCRUDAndStrictGenomePrivacyBoundary(t *testing.T) {
 	ctx := context.Background()
 	s := openWALStore(t)
 
-	generated := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 42, Count: 5})
+	generated := genome.GenerateCitizens(genome.GenerateOptions{Seed: 42, Count: 5})
 	created, err := s.CreateCitizen(ctx, generated[0])
 	if err != nil {
 		t.Fatalf("CreateCitizen: %v", err)
@@ -111,7 +111,7 @@ func TestWorldviewRealContentDiffBudgetAndPaidReflection(t *testing.T) {
 	ctx := context.Background()
 	s := openMemoryStore(t)
 
-	c := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 7, Count: 1})[0]
+	c := genome.GenerateCitizens(genome.GenerateOptions{Seed: 7, Count: 1})[0]
 	c, err := s.CreateCitizen(ctx, c)
 	if err != nil {
 		t.Fatalf("CreateCitizen: %v", err)
@@ -162,7 +162,7 @@ func TestRAGVisibilityOwnershipSanitizationAndRecency(t *testing.T) {
 	ctx := context.Background()
 	s := openWALStore(t)
 
-	citizens := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 99, Count: 2})
+	citizens := genome.GenerateCitizens(genome.GenerateOptions{Seed: 99, Count: 2})
 	alice, err := s.CreateCitizen(ctx, citizens[0])
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestRAGVisibilityOwnershipSanitizationAndRecency(t *testing.T) {
 		Scope:   models.RAGScopePublic,
 		DocType: models.RAGDocArgument,
 		Title:   "Treasury Demurrage Proposal",
-		Content: "Demurrage discourages credit hoarding across Lux.",
+		Content: "Demurrage discourages credit hoarding across the republic.",
 		Tick:    50,
 	})
 	if err != nil {
@@ -288,12 +288,12 @@ func TestUpdateCitizenModelPreservesAdapterID(t *testing.T) {
 	ctx := context.Background()
 	s := openMemoryStore(t)
 
-	c := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 3, Count: 1})[0]
+	c := genome.GenerateCitizens(genome.GenerateOptions{Seed: 3, Count: 1})[0]
 	c, err := s.CreateCitizen(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := "lux-lora-v1"
+	adapter := "cit-lora-v1"
 	if err := s.UpdateCitizenModel(ctx, c.ID, nil, &adapter, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestWALConcurrentReadersAndWriters(t *testing.T) {
 	ctx := context.Background()
 	s := openWALStore(t)
 
-	c := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 5, Count: 1})[0]
+	c := genome.GenerateCitizens(genome.GenerateOptions{Seed: 5, Count: 1})[0]
 	c, err := s.CreateCitizen(ctx, c)
 	if err != nil {
 		t.Fatal(err)

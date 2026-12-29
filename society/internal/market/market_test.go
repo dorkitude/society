@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/market"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/market"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func TestMarketplaceRAGScrollPurchaseNoWashTradeAndAds(t *testing.T) {
@@ -20,7 +20,7 @@ func TestMarketplaceRAGScrollPurchaseNoWashTradeAndAds(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	svc := market.NewService(st)
-	raw := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 11, Count: 2})
+	raw := genome.GenerateCitizens(genome.GenerateOptions{Seed: 11, Count: 2})
 	seller, _ := st.CreateCitizen(ctx, raw[0])
 	buyer, _ := st.CreateCitizen(ctx, raw[1])
 

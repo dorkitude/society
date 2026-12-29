@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func (s *Server) handleListCorporations(w http.ResponseWriter, r *http.Request) {

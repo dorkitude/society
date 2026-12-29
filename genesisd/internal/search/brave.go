@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
 )
 
 // Result represents a single web search hit returned to a citizen.

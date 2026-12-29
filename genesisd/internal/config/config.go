@@ -14,16 +14,16 @@ import (
 const MicroUSDPerDollar int64 = 1_000_000
 
 // Config defines the immutable physics, budget governor, model routing, and economic parameters
-// enforced by genesisd for Lux. All secrets carry json:"-" and are loaded exclusively from env.
+// enforced by genesisd for a society. All secrets carry json:"-" and are loaded exclusively from env.
 type Config struct {
 	SocietyName       string  `json:"society_name"`
-	Pool              string  `json:"pool,omitempty"` // "lux" | "nox"
+	Pool              string  `json:"pool,omitempty"` // "philosophers" | "mixed" | "adversarial" | "everyday"
 	DataDir           string  `json:"data_dir"`
 	SocietyTemplate   string  `json:"society_template"`
 	SocietyForkDir    string  `json:"society_fork_dir"`
 	SocietyAddr       string  `json:"society_addr"`
 	SocietyBaseURL    string  `json:"society_base_url"`
-	GenesisToken      string  `json:"-"` // Loaded from LUX_GENESIS_TOKEN env, never serialized to disk
+	GenesisToken      string  `json:"-"` // Loaded from GENESIS_TOKEN env, never serialized to disk
 	InitialCitizens   int     `json:"initial_citizens"`
 	Seed              uint64  `json:"seed"`
 	TicksPerDay       int     `json:"ticks_per_day"`
@@ -71,23 +71,54 @@ type Config struct {
 	SREIncidentCost        int64 `json:"sre_incident_cost_credits"`
 }
 
-// DefaultLux returns the standard Lux v1 configuration ($200/month cap, 4 ticks/day, Kimi K + GLM contractors).
-func DefaultLux(baseDir string) Config {
-	dataDir := filepath.Join(baseDir, "data", "lux")
+// SlugifyName converts a society display name into a clean lowercase filesystem/ID slug.
+func SlugifyName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else if (r == '-' || r == '_' || r == ' ') && b.Len() > 0 && b.String()[b.Len()-1] != '-' {
+			b.WriteByte('-')
+		}
+		if b.Len() >= 24 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "my-society"
+	}
+	return out
+}
+
+// DefaultConfig returns the standard configuration for a new self-governing society
+// ($100/month cap, 4 ticks/day, upgradeable core-backed fork template, Kimi K + GLM contractors).
+func DefaultConfig(baseDir, societyName string) Config {
+	societyName = strings.TrimSpace(societyName)
+	if societyName == "" {
+		societyName = "MySociety"
+	}
+	slug := SlugifyName(societyName)
+	dataDir := filepath.Join(baseDir, "data", slug)
+	tplDir := filepath.Join(baseDir, "society-fork-template")
+	if _, err := os.Stat(tplDir); err != nil {
+		tplDir = filepath.Join(baseDir, "society")
+	}
 	return Config{
-		SocietyName:              "Lux",
+		SocietyName:              societyName,
+		Pool:                     "mixed",
 		DataDir:                  dataDir,
-		SocietyTemplate:          filepath.Join(baseDir, "society"),
+		SocietyTemplate:          tplDir,
 		SocietyForkDir:           filepath.Join(dataDir, "repo"),
 		SocietyAddr:              "127.0.0.1:8080",
 		SocietyBaseURL:           "http://127.0.0.1:8080",
-		GenesisToken:             os.Getenv("LUX_GENESIS_TOKEN"),
+		GenesisToken:             os.Getenv("GENESIS_TOKEN"),
 		InitialCitizens:          50,
 		Seed:                     20260101,
 		TicksPerDay:              4,
-		MonthlyBudgetUSD:         200.0,
+		MonthlyBudgetUSD:         100.0,
 		SREReservePercent:        5,
-		WeatherLat:               37.8715,  // Berkeley, CA (hidden from Lux citizens)
+		WeatherLat:               37.8715,  // Optional hidden real-world weather coordinates (set to 0,0 to disable)
 		WeatherLon:               -122.2730,
 		FireworksBaseURL:         "https://api.fireworks.ai/inference/v1",
 		FireworksAPIKey:          os.Getenv("FIREWORKS_API_KEY"),
@@ -120,27 +151,6 @@ func DefaultLux(baseDir string) Config {
 		ContractorJobBaseCost:    100,
 		SREIncidentCost:          150,
 	}
-}
-
-// DefaultNox returns the clean World of Night configuration powered by the upgradeable
-// core package (`society-fork-template/`, ZERO Lux citizen-emergent laws!) with 60 citizens
-// (50% Normies, 25% Philosophers, 25% Supervillains) and Reykjavik real-world weather!
-func DefaultNox(baseDir string) Config {
-	c := DefaultLux(baseDir)
-	dataDir := filepath.Join(baseDir, "data", "nox")
-	c.SocietyName = "Nox"
-	c.Pool = "nox"
-	c.DataDir = dataDir
-	c.SocietyTemplate = filepath.Join(baseDir, "society-fork-template")
-	c.SocietyForkDir = filepath.Join(dataDir, "repo")
-	c.SocietyAddr = "127.0.0.1:8190"
-	c.SocietyBaseURL = "http://127.0.0.1:8190"
-	c.InitialCitizens = 60
-	c.Seed = 20260666
-	c.MonthlyBudgetUSD = 25.0
-	c.WeatherLat = 64.1466   // Reykjavik, Iceland (hidden from Nox citizens!)
-	c.WeatherLon = -21.9426
-	return c
 }
 
 // MonthlyBudgetMicroUSD returns the monthly cap in exact micro-USD.
@@ -234,7 +244,7 @@ func DefaultEnvPath() string {
 	return ""
 }
 
-// Load seeds defaults from DefaultLux, overlays fields from path, and hydrates secrets from env
+// Load seeds defaults from DefaultConfig, overlays fields from path, and hydrates secrets from env
 // (checking ~/.config/genesisd/.env first, then optional local .env).
 func Load(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
@@ -242,9 +252,10 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
 	}
 	absDir, _ := filepath.Abs(filepath.Dir(path))
-	// Avoid nesting data/lux/data/lux when config lives inside data/lux/config.json.
+	// Avoid nesting data/<slug>/data/<slug> when config lives inside data/<slug>/config.json.
 	baseDir := absDir
-	if filepath.Base(absDir) == "lux" && filepath.Base(filepath.Dir(absDir)) == "data" {
+	societySlug := filepath.Base(absDir)
+	if filepath.Base(filepath.Dir(absDir)) == "data" {
 		baseDir = filepath.Dir(filepath.Dir(absDir))
 	}
 	var envPaths []string
@@ -253,7 +264,7 @@ func Load(path string) (Config, error) {
 	}
 	envPaths = append(envPaths, filepath.Join(baseDir, ".env"), ".env")
 	LoadDotEnv(envPaths...)
-	c := DefaultLux(baseDir)
+	c := DefaultConfig(baseDir, societySlug)
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
 	}
@@ -263,7 +274,7 @@ func Load(path string) (Config, error) {
 	if env := os.Getenv("BRAVE_API_KEY"); env != "" {
 		c.BraveAPIKey = env
 	}
-	if env := os.Getenv("LUX_GENESIS_TOKEN"); env != "" {
+	if env := os.Getenv("GENESIS_TOKEN"); env != "" {
 		c.GenesisToken = env
 	}
 	return c, nil

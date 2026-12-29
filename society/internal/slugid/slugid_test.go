@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lux-society/society/internal/slugid"
+	"github.com/self-governing-society/society/internal/slugid"
 )
 
 func TestTitleSlugAndWordCypher(t *testing.T) {

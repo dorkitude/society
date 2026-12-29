@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/watchdog"
+	"github.com/self-governing-society/genesisd/internal/watchdog"
 )
 
 func freePort(t *testing.T) int {
@@ -27,11 +27,11 @@ func TestWatchdogSafetyForkBuildDeployAndAutoRollback(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
 	templateDir := filepath.Join("..", "..", "..", "society")
-	forkDir := filepath.Join(tmp, "lux-fork")
-	dbPath := filepath.Join(tmp, "lux.db")
+	forkDir := filepath.Join(tmp, "society-fork")
+	dbPath := filepath.Join(tmp, "society.db")
 
 	// NewSupervisor MUST reject placing the live DB inside the mutable Git fork!
-	if _, err := watchdog.NewSupervisor(forkDir, filepath.Join(forkDir, "lux.db"), "127.0.0.1:0", "http://127.0.0.1:0", "tok"); err == nil {
+	if _, err := watchdog.NewSupervisor(forkDir, filepath.Join(forkDir, "society.db"), "127.0.0.1:0", "http://127.0.0.1:0", "tok"); err == nil {
 		t.Fatalf("expected error when dbPath resides inside forkDir")
 	}
 
@@ -46,7 +46,7 @@ func TestWatchdogSafetyForkBuildDeployAndAutoRollback(t *testing.T) {
 	// Verify secret env vars are stripped during BuildAndTest!
 	t.Setenv("FIREWORKS_API_KEY", "super-secret-fw")
 	t.Setenv("BRAVE_API_KEY", "super-secret-brave")
-	t.Setenv("LUX_GENESIS_TOKEN", "super-secret-god")
+	t.Setenv("GENESIS_TOKEN", "super-secret-god")
 
 	port := freePort(t)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)

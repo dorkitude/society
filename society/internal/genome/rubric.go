@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 // StatTier defines a consistent anchored scoring band on the 0-20 baseline (+ 21-40 buffed overcap) scale.
@@ -149,9 +149,9 @@ var StatRubric = map[string]StatDefinition{
 		Key:         "EMP",
 		Name:        "Empathy",
 		ShortDesc:   "Moral imagination, compassion, reading others' lived needs, and care for the vulnerable.",
-		BuffExample: "High EMP defines Lux's humane reformers; near-zero EMP (0-4) defines Nox's ruthless tyrants.",
+		BuffExample: "High EMP defines humane reformers; near-zero EMP (0-4) defines ruthless tyrants.",
 		Tiers: []StatTier{
-			{Min: 0, Max: 3, Label: "Deficient (Ruthless)", Summary: "Cold, instrumental, or actively cruel; views others as pawns.", Example: "Treats Freeholder poverty or citizen suffering as irrelevant—or useful leverage (classic Nox tyrant range)."},
+			{Min: 0, Max: 3, Label: "Deficient (Ruthless)", Summary: "Cold, instrumental, or actively cruel; views others as pawns.", Example: "Treats Freeholder poverty or citizen suffering as irrelevant—or useful leverage (classic tyrant range)."},
 			{Min: 4, Max: 6, Label: "Weak (Detached)", Summary: "Clinically self-interested; treats ethics strictly as transactional.", Example: "Supports allies solely while useful; unmoved by fairness appeals."},
 			{Min: 7, Max: 9, Label: "Below Average", Summary: "Reserved and unsentimental; prioritizes abstract rules over feelings.", Example: "Focuses tightly on ledger efficiency, sometimes overlooking human fallout."},
 			{Min: 10, Max: 11, Label: "Baseline", Summary: "Decent everyday goodwill and fair dealing.", Example: "Respects peers' dignity and avoids gratuitous harm in policy."},

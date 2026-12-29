@@ -3,7 +3,7 @@ package laws_test
 import (
 	"testing"
 
-	"github.com/lux-society/society-laws/laws"
+	"github.com/self-governing-society/society-laws/laws"
 )
 
 func TestRegisterBaseline(t *testing.T) {

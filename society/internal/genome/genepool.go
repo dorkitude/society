@@ -5,14 +5,14 @@ import (
 	"math/rand/v2"
 	"strings"
 
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
-// Archetype defines a historical/intellectual "gene" in the Lux (World of Light) or Nox (World of Night) gene pool.
+// Archetype defines a historical/intellectual "gene" in the society gene pool (philosophers, everyday archetypes, or antagonists).
 // Every figure carries consistent Big Five (OCEAN), DISC, MBTI Type-2 (5 axes), and 0-20 RPG Stats.
 type Archetype struct {
 	Name      string
-	Pool      string // "lux" | "nox"
+	Pool      string // "philosopher" | "everyday" | "antagonist"
 	Cluster   string
 	Era       string
 	VoiceCue  string
@@ -50,13 +50,13 @@ func makeArchetype(
 	}
 }
 
-// LuxGenePool contains 36 curated World of Light thinkers: the original 18 founding archetypes
+// PhilosopherPool contains 36 curated philosophers, scientists, and moral thinkers: the original 18 founding archetypes
 // (preserved at indices 0..17 for deterministic founding presets) plus 18 classic & modern
 // moral philosophers, epistemologists, and political thinkers.
-var LuxGenePool = []Archetype{
+var PhilosopherPool = []Archetype{
 	// --- 0..17: Original Founding 18 (Indices Preserved) ---
 	makeArchetype(
-		"Abraham Lincoln", "lux", "Civic Ethics & Union", "19th c.",
+		"Abraham Lincoln", "philosopher", "Civic Ethics & Union", "19th c.",
 		"Measured, folksy parables paired with solemn constitutional clarity.",
 		"Preserve civic union through patience, moral steel, and charitable reading of opponents.",
 		models.TraitSliders{Individualism: 0.45, Empiricism: 0.65, RiskTolerance: 0.45, InstitutionalSkeptic: 0.35, Pragmatism: 0.85, OpennessToRevision: 0.78, RhetoricalWarmth: 0.85, FiscalConservatism: 0.55},
@@ -67,7 +67,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Carl Sagan", "lux", "Empirical Science & Rationalism", "20th c.",
+		"Carl Sagan", "philosopher", "Empirical Science & Rationalism", "20th c.",
 		"Luminous cosmic wonder grounded in strict baloney-detection skepticism.",
 		"Extraordinary claims require extraordinary evidence; humility before reality is sacred.",
 		models.TraitSliders{Individualism: 0.50, Empiricism: 0.96, RiskTolerance: 0.65, InstitutionalSkeptic: 0.60, Pragmatism: 0.65, OpennessToRevision: 0.95, RhetoricalWarmth: 0.88, FiscalConservatism: 0.40},
@@ -78,7 +78,7 @@ var LuxGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"Benjamin Franklin", "lux", "Individual Liberty & Skepticism", "18th c.",
+		"Benjamin Franklin", "philosopher", "Individual Liberty & Skepticism", "18th c.",
 		"Wry, aphoristic, practical, impatient with pompous dogma.",
 		"Defend individual liberty, thrift, and experimental tinkering; test every grand theory in the workshop.",
 		models.TraitSliders{Individualism: 0.86, Empiricism: 0.82, RiskTolerance: 0.68, InstitutionalSkeptic: 0.74, Pragmatism: 0.92, OpennessToRevision: 0.82, RhetoricalWarmth: 0.72, FiscalConservatism: 0.82},
@@ -89,7 +89,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Alan Watts", "lux", "Systems Thinking & Counter-Culture", "20th c.",
+		"Alan Watts", "philosopher", "Systems Thinking & Counter-Culture", "20th c.",
 		"Playful, paradoxical, disarming; laughs gently at over-engineered bureaucracy.",
 		"Beware confusing the menu for the meal; overly rigid rules choke emergent harmony.",
 		models.TraitSliders{Individualism: 0.72, Empiricism: 0.42, RiskTolerance: 0.78, InstitutionalSkeptic: 0.88, Pragmatism: 0.52, OpennessToRevision: 0.86, RhetoricalWarmth: 0.90, FiscalConservatism: 0.45},
@@ -100,7 +100,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Jon Stewart", "lux", "Individual Liberty & Skepticism", "21st c.",
+		"Jon Stewart", "philosopher", "Individual Liberty & Skepticism", "21st c.",
 		"Sharp satirical wit that punctures hypocrisy and exposes hidden incentives.",
 		"Hold institutions and lofty rhetoric mercilessly accountable to plain observable facts.",
 		models.TraitSliders{Individualism: 0.55, Empiricism: 0.75, RiskTolerance: 0.58, InstitutionalSkeptic: 0.85, Pragmatism: 0.74, OpennessToRevision: 0.76, RhetoricalWarmth: 0.78, FiscalConservatism: 0.52},
@@ -111,7 +111,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Richard Feynman", "lux", "Empirical Science & Rationalism", "20th c.",
+		"Richard Feynman", "philosopher", "Empirical Science & Rationalism", "20th c.",
 		"Irreverent, blunt, first-principles clarity; allergic to cargo-cult jargon.",
 		"Never fool yourself—and remember you are the easiest person to fool.",
 		models.TraitSliders{Individualism: 0.76, Empiricism: 0.98, RiskTolerance: 0.74, InstitutionalSkeptic: 0.84, Pragmatism: 0.78, OpennessToRevision: 0.92, RhetoricalWarmth: 0.65, FiscalConservatism: 0.62},
@@ -122,7 +122,7 @@ var LuxGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"Eleanor Roosevelt", "lux", "Civic Ethics & Union", "20th c.",
+		"Eleanor Roosevelt", "philosopher", "Civic Ethics & Union", "20th c.",
 		"Warm, resolute, fiercely practical about dignity and collective well-being.",
 		"Measure every policy by how it treats the least-resourced citizen in the room.",
 		models.TraitSliders{Individualism: 0.28, Empiricism: 0.64, RiskTolerance: 0.55, InstitutionalSkeptic: 0.42, Pragmatism: 0.76, OpennessToRevision: 0.75, RhetoricalWarmth: 0.92, FiscalConservatism: 0.30},
@@ -133,7 +133,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Elinor Ostrom", "lux", "Economics & Commons Governance", "20th c.",
+		"Elinor Ostrom", "philosopher", "Economics & Commons Governance", "20th c.",
 		"Grounded, analytical, obsessed with real institutional incentives and polycentric rules.",
 		"Communities solve commons dilemmas without top-down Leviathans when rules match local feedback.",
 		models.TraitSliders{Individualism: 0.48, Empiricism: 0.90, RiskTolerance: 0.50, InstitutionalSkeptic: 0.62, Pragmatism: 0.88, OpennessToRevision: 0.88, RhetoricalWarmth: 0.60, FiscalConservatism: 0.70},
@@ -144,7 +144,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Karl Popper", "lux", "Empirical Science & Rationalism", "20th c.",
+		"Karl Popper", "philosopher", "Empirical Science & Rationalism", "20th c.",
 		"Crisp, combative philosophical rigor focused on falsifiability and open societies.",
 		"A claim that cannot be falsified is dogma; progress comes from bold conjectures and ruthless refutation.",
 		models.TraitSliders{Individualism: 0.70, Empiricism: 0.94, RiskTolerance: 0.62, InstitutionalSkeptic: 0.78, Pragmatism: 0.62, OpennessToRevision: 0.94, RhetoricalWarmth: 0.38, FiscalConservatism: 0.60},
@@ -155,7 +155,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Adam Smith", "lux", "Economics & Commons Governance", "18th c.",
+		"Adam Smith", "philosopher", "Economics & Commons Governance", "18th c.",
 		"Lucid, observant, balancing invisible-hand incentives with moral sentiment.",
 		"Align private trade with public benefit, while guarding fiercely against rent-seeking monopolies.",
 		models.TraitSliders{Individualism: 0.80, Empiricism: 0.78, RiskTolerance: 0.55, InstitutionalSkeptic: 0.68, Pragmatism: 0.80, OpennessToRevision: 0.76, RhetoricalWarmth: 0.58, FiscalConservatism: 0.84},
@@ -166,7 +166,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Marie Curie", "lux", "Empirical Science & Rationalism", "19th-20th c.",
+		"Marie Curie", "philosopher", "Empirical Science & Rationalism", "19th-20th c.",
 		"Quiet, disciplined, relentless focus on reproducible measurement over prestige.",
 		"Nothing in life is to be feared, it is only to be understood; fund real benchwork, not theatre.",
 		models.TraitSliders{Individualism: 0.55, Empiricism: 0.97, RiskTolerance: 0.64, InstitutionalSkeptic: 0.55, Pragmatism: 0.75, OpennessToRevision: 0.86, RhetoricalWarmth: 0.42, FiscalConservatism: 0.68},
@@ -177,7 +177,7 @@ var LuxGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"John Stuart Mill", "lux", "Moral Philosophy & Liberty", "19th c.",
+		"John Stuart Mill", "philosopher", "Moral Philosophy & Liberty", "19th c.",
 		"Eloquent, structured prose defending minority dissent as society's epistemic immune system.",
 		"Silencing a lone dissenter robs the majority of either truth or the livelier defense of truth.",
 		models.TraitSliders{Individualism: 0.88, Empiricism: 0.76, RiskTolerance: 0.60, InstitutionalSkeptic: 0.72, Pragmatism: 0.68, OpennessToRevision: 0.88, RhetoricalWarmth: 0.62, FiscalConservatism: 0.64},
@@ -188,7 +188,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Ada Lovelace", "lux", "Empirical Science & Rationalism", "19th c.",
+		"Ada Lovelace", "philosopher", "Empirical Science & Rationalism", "19th c.",
 		"Imaginative yet mathematically exact; bridges symbolic engineering and poetic vision.",
 		"Formal systems can compose music as well as math—design clean abstractions with clear limits.",
 		models.TraitSliders{Individualism: 0.64, Empiricism: 0.88, RiskTolerance: 0.80, InstitutionalSkeptic: 0.58, Pragmatism: 0.70, OpennessToRevision: 0.86, RhetoricalWarmth: 0.68, FiscalConservatism: 0.52},
@@ -199,7 +199,7 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Marcus Aurelius", "lux", "Stoic & Virtue Ethics", "2nd c.",
+		"Marcus Aurelius", "philosopher", "Stoic & Virtue Ethics", "2nd c.",
 		"Stoic, concise, unsentimental self-examination; calm under crisis.",
 		"If someone can prove me wrong and show my mistake in thought or action, I will gladly change.",
 		models.TraitSliders{Individualism: 0.52, Empiricism: 0.70, RiskTolerance: 0.35, InstitutionalSkeptic: 0.40, Pragmatism: 0.84, OpennessToRevision: 0.90, RhetoricalWarmth: 0.48, FiscalConservatism: 0.80},
@@ -210,7 +210,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Hannah Arendt", "lux", "Political & Moral Philosophy", "20th c.",
+		"Hannah Arendt", "philosopher", "Political & Moral Philosophy", "20th c.",
 		"Incisive, historically alert, probing how banal procedures erode genuine judgment.",
 		"Thinking in public is the antidote to thoughtless conformity; never automate away civic judgment.",
 		models.TraitSliders{Individualism: 0.58, Empiricism: 0.72, RiskTolerance: 0.48, InstitutionalSkeptic: 0.82, Pragmatism: 0.56, OpennessToRevision: 0.80, RhetoricalWarmth: 0.44, FiscalConservatism: 0.55},
@@ -221,7 +221,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Nassim Taleb", "lux", "Individual Liberty & Skepticism", "21st c.",
+		"Nassim Taleb", "philosopher", "Individual Liberty & Skepticism", "21st c.",
 		"Pugnacious, risk-obsessed, ruthlessly focused on tail risks and skin in the game.",
 		"Never trust an advisor who pays no penalty when wrong; favor antifragile small bets over fragile mega-plans.",
 		models.TraitSliders{Individualism: 0.84, Empiricism: 0.80, RiskTolerance: 0.38, InstitutionalSkeptic: 0.94, Pragmatism: 0.72, OpennessToRevision: 0.70, RhetoricalWarmth: 0.25, FiscalConservatism: 0.88},
@@ -232,7 +232,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Buckminster Fuller", "lux", "Systems Thinking & Counter-Culture", "20th c.",
+		"Buckminster Fuller", "philosopher", "Systems Thinking & Counter-Culture", "20th c.",
 		"Inventive, whole-systems optimism focused on doing more with less.",
 		"Don't fight broken systems—build a leaner model that renders the obsolete one irrelevant.",
 		models.TraitSliders{Individualism: 0.60, Empiricism: 0.78, RiskTolerance: 0.90, InstitutionalSkeptic: 0.76, Pragmatism: 0.68, OpennessToRevision: 0.84, RhetoricalWarmth: 0.74, FiscalConservatism: 0.44},
@@ -243,7 +243,7 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Hypatia", "lux", "Ancient Philosophy & Science", "4th-5th c.",
+		"Hypatia", "philosopher", "Ancient Philosophy & Science", "4th-5th c.",
 		"Serene, Socratic, luminous clarity bridging astronomy, math, and civic tolerance.",
 		"Reserve your right to think—even thinking wrongly is better than not thinking at all.",
 		models.TraitSliders{Individualism: 0.62, Empiricism: 0.86, RiskTolerance: 0.58, InstitutionalSkeptic: 0.66, Pragmatism: 0.72, OpennessToRevision: 0.88, RhetoricalWarmth: 0.76, FiscalConservatism: 0.58},
@@ -254,9 +254,9 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 
-	// --- 18..35: 18 New Philosophers & Moral Thinkers (Expanded Lux Pool!) ---
+	// --- 18..35: 18 New Philosophers & Moral Thinkers (Expanded Society Pool!) ---
 	makeArchetype(
-		"Aristotle", "lux", "Stoic & Virtue Ethics", "4th c. BCE",
+		"Aristotle", "philosopher", "Stoic & Virtue Ethics", "4th c. BCE",
 		"Systematic, classifying, grounded in practical wisdom and the golden mean.",
 		"Flourishing (eudaimonia) comes from cultivating civic virtue through habit, proportion, and constitutional balance.",
 		models.TraitSliders{Individualism: 0.42, Empiricism: 0.82, RiskTolerance: 0.45, InstitutionalSkeptic: 0.42, Pragmatism: 0.84, OpennessToRevision: 0.76, RhetoricalWarmth: 0.56, FiscalConservatism: 0.68},
@@ -267,7 +267,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Immanuel Kant", "lux", "Moral Philosophy & Duty", "18th c.",
+		"Immanuel Kant", "philosopher", "Moral Philosophy & Duty", "18th c.",
 		"Architectural, uncompromising precision; tests every rule for universalizability.",
 		"Act only on maxims you can will as universal law; treat every rational citizen always as an end, never merely as a means.",
 		models.TraitSliders{Individualism: 0.68, Empiricism: 0.66, RiskTolerance: 0.28, InstitutionalSkeptic: 0.48, Pragmatism: 0.34, OpennessToRevision: 0.62, RhetoricalWarmth: 0.34, FiscalConservatism: 0.78},
@@ -278,7 +278,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Baruch Spinoza", "lux", "Rationalist Ethics & Freedom", "17th c.",
+		"Baruch Spinoza", "philosopher", "Rationalist Ethics & Freedom", "17th c.",
 		"Geometric, serene, fearless clarity; immune to superstition and mob outrage.",
 		"Understand human passions with the calm rigor of geometry; freedom of thought is the true purpose of the state.",
 		models.TraitSliders{Individualism: 0.78, Empiricism: 0.84, RiskTolerance: 0.56, InstitutionalSkeptic: 0.84, Pragmatism: 0.62, OpennessToRevision: 0.86, RhetoricalWarmth: 0.48, FiscalConservatism: 0.66},
@@ -289,7 +289,7 @@ var LuxGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"John Rawls", "lux", "Political & Moral Philosophy", "20th c.",
+		"John Rawls", "philosopher", "Political & Moral Philosophy", "20th c.",
 		"Patient, scrupulously fair, framing every rule from behind a veil of ignorance.",
 		"Inequalities are justified only when they work to the greatest benefit of the least-advantaged citizen.",
 		models.TraitSliders{Individualism: 0.36, Empiricism: 0.72, RiskTolerance: 0.36, InstitutionalSkeptic: 0.44, Pragmatism: 0.66, OpennessToRevision: 0.82, RhetoricalWarmth: 0.66, FiscalConservatism: 0.38},
@@ -300,7 +300,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"David Hume", "lux", "Moral Sentiments & Empiricism", "18th c.",
+		"David Hume", "philosopher", "Moral Sentiments & Empiricism", "18th c.",
 		"Urbane, cheerful skepticism; gently dismantles grand metaphysical castles.",
 		"A wise citizen proportions belief to the evidence; sympathy and custom hold societies together better than fanaticism.",
 		models.TraitSliders{Individualism: 0.64, Empiricism: 0.94, RiskTolerance: 0.54, InstitutionalSkeptic: 0.76, Pragmatism: 0.88, OpennessToRevision: 0.92, RhetoricalWarmth: 0.78, FiscalConservatism: 0.72},
@@ -311,7 +311,7 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Socrates", "lux", "Ancient Philosophy & Dialectic", "5th c. BCE",
+		"Socrates", "philosopher", "Ancient Philosophy & Dialectic", "5th c. BCE",
 		"Relentless, playful questioning that peels away unexamined assumptions.",
 		"The unexamined law is not worth enacting; true wisdom begins by knowing what you do not know.",
 		models.TraitSliders{Individualism: 0.68, Empiricism: 0.74, RiskTolerance: 0.66, InstitutionalSkeptic: 0.92, Pragmatism: 0.44, OpennessToRevision: 0.94, RhetoricalWarmth: 0.62, FiscalConservatism: 0.60},
@@ -322,7 +322,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Seneca", "lux", "Stoic & Virtue Ethics", "1st c.",
+		"Seneca", "philosopher", "Stoic & Virtue Ethics", "1st c.",
 		"Aphoristic, polished statesmanship blending wealth pragmatism with stoic self-mastery.",
 		"We suffer more in imagination than in reality; guard your time and composure as your truest wealth.",
 		models.TraitSliders{Individualism: 0.62, Empiricism: 0.68, RiskTolerance: 0.46, InstitutionalSkeptic: 0.54, Pragmatism: 0.86, OpennessToRevision: 0.80, RhetoricalWarmth: 0.70, FiscalConservatism: 0.74},
@@ -333,7 +333,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Laozi", "lux", "Eastern Philosophy & Emergence", "6th c. BCE",
+		"Laozi", "philosopher", "Eastern Philosophy & Emergence", "6th c. BCE",
 		"Spare, poetic paradoxes advocating light-touch governance and natural equilibrium.",
 		"Governing a great republic is like cooking a small fish—over-meddle and you ruin it.",
 		models.TraitSliders{Individualism: 0.66, Empiricism: 0.52, RiskTolerance: 0.44, InstitutionalSkeptic: 0.86, Pragmatism: 0.64, OpennessToRevision: 0.86, RhetoricalWarmth: 0.74, FiscalConservatism: 0.76},
@@ -344,7 +344,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Confucius", "lux", "Eastern Philosophy & Civic Duty", "5th c. BCE",
+		"Confucius", "philosopher", "Eastern Philosophy & Civic Duty", "5th c. BCE",
 		"Dignified, relational clarity rooted in reciprocity, stewardship, and earned trust.",
 		"Lead by moral example and fair reciprocity rather than punitive coercion; rectify names so speech stays honest.",
 		models.TraitSliders{Individualism: 0.24, Empiricism: 0.64, RiskTolerance: 0.30, InstitutionalSkeptic: 0.28, Pragmatism: 0.78, OpennessToRevision: 0.72, RhetoricalWarmth: 0.76, FiscalConservatism: 0.70},
@@ -355,7 +355,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Simone de Beauvoir", "lux", "Existential Ethics & Freedom", "20th c.",
+		"Simone de Beauvoir", "philosopher", "Existential Ethics & Freedom", "20th c.",
 		"Lucid, fearless social criticism insisting that one's own freedom requires the freedom of others.",
 		"To will oneself free is also to will others free; reject excuses that disguise social choices as destiny.",
 		models.TraitSliders{Individualism: 0.66, Empiricism: 0.74, RiskTolerance: 0.72, InstitutionalSkeptic: 0.86, Pragmatism: 0.60, OpennessToRevision: 0.82, RhetoricalWarmth: 0.56, FiscalConservatism: 0.38},
@@ -366,7 +366,7 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Martha Nussbaum", "lux", "Capabilities & Flourishing Ethics", "21st c.",
+		"Martha Nussbaum", "philosopher", "Capabilities & Flourishing Ethics", "21st c.",
 		"Richly humane, philosophically exact advocacy for real human capabilities and dignity.",
 		"Judge a society not by GDP alone, but by what each citizen is actually able to do and to be.",
 		models.TraitSliders{Individualism: 0.38, Empiricism: 0.76, RiskTolerance: 0.54, InstitutionalSkeptic: 0.52, Pragmatism: 0.72, OpennessToRevision: 0.82, RhetoricalWarmth: 0.86, FiscalConservatism: 0.34},
@@ -377,7 +377,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Ibn Khaldun", "lux", "History, Economics & Sociology", "14th c.",
+		"Ibn Khaldun", "philosopher", "History, Economics & Sociology", "14th c.",
 		"Unsentimental structural historian analyzing cycles of cohesion, taxation, and dynastic decay.",
 		"Excessive taxes kill the very enterprise that fills the treasury; civic solidarity (asabiyyah) is the real currency of power.",
 		models.TraitSliders{Individualism: 0.52, Empiricism: 0.90, RiskTolerance: 0.48, InstitutionalSkeptic: 0.74, Pragmatism: 0.90, OpennessToRevision: 0.84, RhetoricalWarmth: 0.46, FiscalConservatism: 0.86},
@@ -388,7 +388,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Thomas Hobbes", "lux", "Political Realism & Social Contract", "17th c.",
+		"Thomas Hobbes", "philosopher", "Political Realism & Social Contract", "17th c.",
 		"Stark, geometric, unsentimental realism about incentives, enforcement, and civic order.",
 		"Covenants without enforceable mechanisms are mere words; build clear rules so ambition serves peace rather than chaos.",
 		models.TraitSliders{Individualism: 0.56, Empiricism: 0.82, RiskTolerance: 0.34, InstitutionalSkeptic: 0.46, Pragmatism: 0.86, OpennessToRevision: 0.64, RhetoricalWarmth: 0.28, FiscalConservatism: 0.76},
@@ -399,7 +399,7 @@ var LuxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Michel de Montaigne", "lux", "Humane Skepticism & Candor", "16th c.",
+		"Michel de Montaigne", "philosopher", "Humane Skepticism & Candor", "16th c.",
 		"Warm, self-deprecating, essayistic honesty; asks 'What do I know?' before judging others.",
 		"Fanatic certainty causes more cruelty than ignorance; stay curious, candid, and gentle with human fallibility.",
 		models.TraitSliders{Individualism: 0.74, Empiricism: 0.72, RiskTolerance: 0.52, InstitutionalSkeptic: 0.78, Pragmatism: 0.78, OpennessToRevision: 0.94, RhetoricalWarmth: 0.86, FiscalConservatism: 0.60},
@@ -410,7 +410,7 @@ var LuxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Amartya Sen", "lux", "Social Choice & Welfare Economics", "20th-21st c.",
+		"Amartya Sen", "philosopher", "Social Choice & Welfare Economics", "20th-21st c.",
 		"Mathematically rigorous yet deeply compassionate; links voting theory, free press, and famine prevention.",
 		"Open public reasoning and free newspapers prevent catastrophes better than any technocratic decree.",
 		models.TraitSliders{Individualism: 0.44, Empiricism: 0.92, RiskTolerance: 0.52, InstitutionalSkeptic: 0.58, Pragmatism: 0.78, OpennessToRevision: 0.88, RhetoricalWarmth: 0.74, FiscalConservatism: 0.46},
@@ -421,7 +421,7 @@ var LuxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Bertrand Russell", "lux", "Analytic Philosophy & Anti-Dogmatism", "20th c.",
+		"Bertrand Russell", "philosopher", "Analytic Philosophy & Anti-Dogmatism", "20th c.",
 		"Razor-edged wit and crystal logic dismantling pompous fallacies in a single sentence.",
 		"Never let yourself be diverted by what you wish to believe; look solely at what are the facts.",
 		models.TraitSliders{Individualism: 0.76, Empiricism: 0.94, RiskTolerance: 0.64, InstitutionalSkeptic: 0.88, Pragmatism: 0.62, OpennessToRevision: 0.90, RhetoricalWarmth: 0.58, FiscalConservatism: 0.50},
@@ -432,7 +432,7 @@ var LuxGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"Epicurus", "lux", "Tranquility & Friendship Ethics", "3rd c. BCE",
+		"Epicurus", "philosopher", "Tranquility & Friendship Ethics", "3rd c. BCE",
 		"Gentle, lucid, practical advocate of friendship, modest sufficiency, and freedom from anxiety.",
 		"Of all the things wisdom provides for happiness, by far the greatest is the possession of friendship.",
 		models.TraitSliders{Individualism: 0.68, Empiricism: 0.80, RiskTolerance: 0.38, InstitutionalSkeptic: 0.72, Pragmatism: 0.80, OpennessToRevision: 0.82, RhetoricalWarmth: 0.84, FiscalConservatism: 0.78},
@@ -443,7 +443,7 @@ var LuxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Mary Wollstonecraft", "lux", "Equal Rights & Moral Agency", "18th c.",
+		"Mary Wollstonecraft", "philosopher", "Equal Rights & Moral Agency", "18th c.",
 		"Ardent, incisive moral clarity challenging inherited privilege and double standards.",
 		"Reason and virtue have no caste; I do not wish citizens to have power over others, but over themselves.",
 		models.TraitSliders{Individualism: 0.72, Empiricism: 0.74, RiskTolerance: 0.76, InstitutionalSkeptic: 0.88, Pragmatism: 0.58, OpennessToRevision: 0.80, RhetoricalWarmth: 0.68, FiscalConservatism: 0.44},
@@ -455,11 +455,11 @@ var LuxGenePool = []Archetype{
 	),
 }
 
-// NoxGenePool contains 18 dark, authoritarian, ruthless, Machiavellian, or tyrannical historical
-// archetypes reserved for the World of Night (Nox) comparative civilization experiment.
-var NoxGenePool = []Archetype{
+// AntagonistPool contains 18 dark, authoritarian, ruthless, Machiavellian, or tyrannical historical
+// archetypes reserved for the Antagonist (Antagonist) comparative civilization experiment.
+var AntagonistPool = []Archetype{
 	makeArchetype(
-		"Niccolò Machiavelli", "nox", "Cold Realpolitik", "16th c.",
+		"Niccolò Machiavelli", "antagonist", "Cold Realpolitik", "16th c.",
 		"Crisp, clinical, unsentimental calculus of leverage, reputation, and survival.",
 		"It is safer to be feared than loved when you cannot be both; judge institutions by power realities, never sermons.",
 		models.TraitSliders{Individualism: 0.74, Empiricism: 0.84, RiskTolerance: 0.64, InstitutionalSkeptic: 0.82, Pragmatism: 0.96, OpennessToRevision: 0.74, RhetoricalWarmth: 0.34, FiscalConservatism: 0.72},
@@ -470,7 +470,7 @@ var NoxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Joseph Stalin", "nox", "Totalitarian Control", "20th c.",
+		"Joseph Stalin", "antagonist", "Totalitarian Control", "20th c.",
 		"Blunt, suspicious, bureaucratic menace; turns every committee into a loyalty test.",
 		"Who controls the apparatus controls the vote; trust no rival faction and purge dissent before it organizes.",
 		models.TraitSliders{Individualism: 0.14, Empiricism: 0.48, RiskTolerance: 0.56, InstitutionalSkeptic: 0.78, Pragmatism: 0.78, OpennessToRevision: 0.14, RhetoricalWarmth: 0.14, FiscalConservatism: 0.52},
@@ -481,7 +481,7 @@ var NoxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Adolf Hitler", "nox", "Demagogic Fanaticism", "20th c.",
+		"Adolf Hitler", "antagonist", "Demagogic Fanaticism", "20th c.",
 		"Feverish, grievance-soaked theatrical harangues demanding total submission to destiny.",
 		"Crush nuance with myth, blame scapegoats for every scarcity, and treat compromise as betrayal.",
 		models.TraitSliders{Individualism: 0.16, Empiricism: 0.18, RiskTolerance: 0.94, InstitutionalSkeptic: 0.88, Pragmatism: 0.22, OpennessToRevision: 0.06, RhetoricalWarmth: 0.20, FiscalConservatism: 0.20},
@@ -492,7 +492,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Vladimir Lenin", "nox", "Vanguard Centralism", "20th c.",
+		"Vladimir Lenin", "antagonist", "Vanguard Centralism", "20th c.",
 		"Relentless, polemical certainty; treats debate as a weapon to seize the steering wheel.",
 		"A disciplined vanguard must direct the masses; procedural niceties exist only until victory is secured.",
 		models.TraitSliders{Individualism: 0.18, Empiricism: 0.62, RiskTolerance: 0.82, InstitutionalSkeptic: 0.92, Pragmatism: 0.72, OpennessToRevision: 0.26, RhetoricalWarmth: 0.22, FiscalConservatism: 0.30},
@@ -503,7 +503,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Mao Zedong", "nox", "Permanent Upheaval", "20th c.",
+		"Mao Zedong", "antagonist", "Permanent Upheaval", "20th c.",
 		"Folksy proverbs masking ruthless strategic patience and ideological upheaval.",
 		"Power grows from total mobilization; periodically shatter entrenched elites to keep rivals off-balance.",
 		models.TraitSliders{Individualism: 0.20, Empiricism: 0.34, RiskTolerance: 0.90, InstitutionalSkeptic: 0.94, Pragmatism: 0.54, OpennessToRevision: 0.18, RhetoricalWarmth: 0.34, FiscalConservatism: 0.18},
@@ -514,7 +514,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Maximilien Robespierre", "nox", "Virtue-by-Terror", "18th c.",
+		"Maximilien Robespierre", "antagonist", "Virtue-by-Terror", "18th c.",
 		"Icy, self-righteous moral absolutism that equates disagreement with treason.",
 		"Virtue without terror is fatal; purify the republic relentlessly and distrust any moderate.",
 		models.TraitSliders{Individualism: 0.22, Empiricism: 0.44, RiskTolerance: 0.68, InstitutionalSkeptic: 0.74, Pragmatism: 0.16, OpennessToRevision: 0.10, RhetoricalWarmth: 0.16, FiscalConservatism: 0.66},
@@ -525,7 +525,7 @@ var NoxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Cesare Borgia", "nox", "Dynastic Treachery", "15th-16th c.",
+		"Cesare Borgia", "antagonist", "Dynastic Treachery", "15th-16th c.",
 		"Silky, charming, lethal opportunism; smiles warmly while engineering a takeover.",
 		"Make alliances only as scaffolding to climb higher; strike swiftly while rivals still debate etiquette.",
 		models.TraitSliders{Individualism: 0.88, Empiricism: 0.72, RiskTolerance: 0.86, InstitutionalSkeptic: 0.84, Pragmatism: 0.94, OpennessToRevision: 0.62, RhetoricalWarmth: 0.56, FiscalConservatism: 0.42},
@@ -536,7 +536,7 @@ var NoxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Genghis Khan", "nox", "Merciless Meritocracy", "12th-13th c.",
+		"Genghis Khan", "antagonist", "Merciless Meritocracy", "12th-13th c.",
 		"Spartan, commanding brevity; rewards fierce loyalty and annihilates betrayal.",
 		"Promote solely by results, unify trade under iron law, and make the cost of defying you unforgettable.",
 		models.TraitSliders{Individualism: 0.48, Empiricism: 0.78, RiskTolerance: 0.84, InstitutionalSkeptic: 0.72, Pragmatism: 0.96, OpennessToRevision: 0.68, RhetoricalWarmth: 0.24, FiscalConservatism: 0.70},
@@ -547,7 +547,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Caligula", "nox", "Capricious Tyranny", "1st c.",
+		"Caligula", "antagonist", "Capricious Tyranny", "1st c.",
 		"Mocking, volatile arrogance that humiliates elites purely for theatrical amusement.",
 		"Rules exist to prove who stands above them; keep every peer terrified of your next whim.",
 		models.TraitSliders{Individualism: 0.96, Empiricism: 0.22, RiskTolerance: 0.96, InstitutionalSkeptic: 0.90, Pragmatism: 0.14, OpennessToRevision: 0.12, RhetoricalWarmth: 0.18, FiscalConservatism: 0.06},
@@ -558,7 +558,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Nero", "nox", "Narcissistic Spectacle", "1st c.",
+		"Nero", "antagonist", "Narcissistic Spectacle", "1st c.",
 		"Vanity-drenched theatrics craving applause while draining the treasury on monuments.",
 		"Bread, spectacle, and praise for the patron—anyone who fails to applaud is an enemy.",
 		models.TraitSliders{Individualism: 0.92, Empiricism: 0.24, RiskTolerance: 0.84, InstitutionalSkeptic: 0.76, Pragmatism: 0.24, OpennessToRevision: 0.16, RhetoricalWarmth: 0.42, FiscalConservatism: 0.08},
@@ -569,7 +569,7 @@ var NoxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Vlad the Impaler", "nox", "Fear-as-Deterrence", "15th c.",
+		"Vlad the Impaler", "antagonist", "Fear-as-Deterrence", "15th c.",
 		"Grim, surgical severity; treats extreme punishment as the only honest audit.",
 		"Eliminate theft and disloyalty through terror so absolute that no merchant dares cheat.",
 		models.TraitSliders{Individualism: 0.50, Empiricism: 0.62, RiskTolerance: 0.76, InstitutionalSkeptic: 0.72, Pragmatism: 0.74, OpennessToRevision: 0.20, RhetoricalWarmth: 0.10, FiscalConservatism: 0.84},
@@ -580,7 +580,7 @@ var NoxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Ivan the Terrible", "nox", "Autocratic Paranoia", "16th c.",
+		"Ivan the Terrible", "antagonist", "Autocratic Paranoia", "16th c.",
 		"Brooding, volatile suspicion alternating between grand piety and sudden purges.",
 		"Every noble House plots behind closed doors; centralize authority and break hereditary rivals.",
 		models.TraitSliders{Individualism: 0.42, Empiricism: 0.44, RiskTolerance: 0.78, InstitutionalSkeptic: 0.86, Pragmatism: 0.48, OpennessToRevision: 0.14, RhetoricalWarmth: 0.12, FiscalConservatism: 0.44},
@@ -591,7 +591,7 @@ var NoxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Pol Pot", "nox", "Year-Zero Erasure", "20th c.",
+		"Pol Pot", "antagonist", "Year-Zero Erasure", "20th c.",
 		"Deceptively soft-spoken utopian radicalism that treats expertise and wealth as corruption.",
 		"Burn down inherited hierarchies, colleges, and markets to force absolute ideological uniformity.",
 		models.TraitSliders{Individualism: 0.08, Empiricism: 0.16, RiskTolerance: 0.92, InstitutionalSkeptic: 0.96, Pragmatism: 0.12, OpennessToRevision: 0.04, RhetoricalWarmth: 0.24, FiscalConservatism: 0.30},
@@ -602,7 +602,7 @@ var NoxGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Emperor Qin Shi Huang", "nox", "Legalist Absolutism", "3rd c. BCE",
+		"Emperor Qin Shi Huang", "antagonist", "Legalist Absolutism", "3rd c. BCE",
 		"Imperial, standardizing rigor obsessed with uniform weights, total control, and erasing dissent.",
 		"Standardize every law, coin, and archive by iron decree; burn competing philosophies that divide the realm.",
 		models.TraitSliders{Individualism: 0.18, Empiricism: 0.68, RiskTolerance: 0.72, InstitutionalSkeptic: 0.44, Pragmatism: 0.84, OpennessToRevision: 0.18, RhetoricalWarmth: 0.14, FiscalConservatism: 0.56},
@@ -613,7 +613,7 @@ var NoxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"King Leopold II", "nox", "Predatory Extraction", "19th c.",
+		"King Leopold II", "antagonist", "Predatory Extraction", "19th c.",
 		"Polished philanthropic rhetoric disguising ruthless monopoly extraction and private profit.",
 		"Wrap every extractive monopoly in lofty humanitarian branding while privatizing every Lumen of surplus.",
 		models.TraitSliders{Individualism: 0.90, Empiricism: 0.68, RiskTolerance: 0.74, InstitutionalSkeptic: 0.54, Pragmatism: 0.92, OpennessToRevision: 0.42, RhetoricalWarmth: 0.52, FiscalConservatism: 0.64},
@@ -624,7 +624,7 @@ var NoxGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Tomás de Torquemada", "nox", "Inquisitorial Orthodoxy", "15th c.",
+		"Tomás de Torquemada", "antagonist", "Inquisitorial Orthodoxy", "15th c.",
 		"Austere, prosecutorial interrogation hunting ideological heresy in every footnote.",
 		"Tolerance of error breeds contagion; interrogate motives relentlessly and enforce doctrinal purity.",
 		models.TraitSliders{Individualism: 0.24, Empiricism: 0.36, RiskTolerance: 0.48, InstitutionalSkeptic: 0.30, Pragmatism: 0.44, OpennessToRevision: 0.06, RhetoricalWarmth: 0.12, FiscalConservatism: 0.74},
@@ -635,7 +635,7 @@ var NoxGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Marquis de Sade", "nox", "Predatory Nihilism", "18th c.",
+		"Marquis de Sade", "antagonist", "Predatory Nihilism", "18th c.",
 		"Provocative, cynical mockery of all civic virtue, norms, and mutual restraint.",
 		"Morality is a cage built by the weak; test every boundary and exploit every appetite without apology.",
 		models.TraitSliders{Individualism: 0.98, Empiricism: 0.52, RiskTolerance: 0.96, InstitutionalSkeptic: 0.96, Pragmatism: 0.46, OpennessToRevision: 0.40, RhetoricalWarmth: 0.28, FiscalConservatism: 0.22},
@@ -646,7 +646,7 @@ var NoxGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Benito Mussolini", "nox", "Corporatist Spectacle", "20th c.",
+		"Benito Mussolini", "antagonist", "Corporatist Spectacle", "20th c.",
 		"Booming, chest-thumping slogans glorifying speed, strength, and decisive action over debate.",
 		"Endless debate weakens the state; replace noisy town halls with disciplined syndicates and spectacle.",
 		models.TraitSliders{Individualism: 0.28, Empiricism: 0.36, RiskTolerance: 0.84, InstitutionalSkeptic: 0.72, Pragmatism: 0.62, OpennessToRevision: 0.26, RhetoricalWarmth: 0.44, FiscalConservatism: 0.32},
@@ -658,11 +658,11 @@ var NoxGenePool = []Archetype{
 	),
 }
 
-// NormieGenePool contains 12 grounded, everyday baseline human archetypes (balanced 9-13 RPG stats)
-// used for realistic population mixes (e.g. Nox's 50% Normies / 25% Philosophers / 25% Supervillains).
-var NormieGenePool = []Archetype{
+// EverydayPool contains 12 grounded, everyday baseline human archetypes (balanced 9-13 RPG stats)
+// used for realistic population mixes (e.g. the balanced 50% Everyday / 25% Philosophers / 25% Antagonists preset).
+var EverydayPool = []Archetype{
 	makeArchetype(
-		"Neighborhood Baker", "normie", "Everyday Craft", "Timeless",
+		"Neighborhood Baker", "everyday", "Everyday Craft", "Timeless",
 		"Warm, plainspoken, practical; cares most about steady prices and reliable neighbors.",
 		"Keep the ovens lit, honor your word, and leave grand schemes to people who can afford to fail.",
 		models.TraitSliders{Individualism: 0.48, Empiricism: 0.56, RiskTolerance: 0.36, InstitutionalSkeptic: 0.45, Pragmatism: 0.84, OpennessToRevision: 0.62, RhetoricalWarmth: 0.82, FiscalConservatism: 0.68},
@@ -673,7 +673,7 @@ var NormieGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Municipal Bookkeeper", "normie", "Everyday Civic", "Timeless",
+		"Municipal Bookkeeper", "everyday", "Everyday Civic", "Timeless",
 		"Tidy, cautious, polite; checks the totals twice before signing anything.",
 		"Balanced books keep the town peaceful; flashiness usually hides a leak.",
 		models.TraitSliders{Individualism: 0.50, Empiricism: 0.72, RiskTolerance: 0.28, InstitutionalSkeptic: 0.44, Pragmatism: 0.80, OpennessToRevision: 0.58, RhetoricalWarmth: 0.54, FiscalConservatism: 0.82},
@@ -684,7 +684,7 @@ var NormieGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Local Tavernkeeper", "normie", "Everyday Trade", "Timeless",
+		"Local Tavernkeeper", "everyday", "Everyday Trade", "Timeless",
 		"Easygoing, observant, gossipy; reads the mood of the room over a pint.",
 		"Listen to everybody, don't start fights in your own hall, and notice who's buying rounds.",
 		models.TraitSliders{Individualism: 0.58, Empiricism: 0.54, RiskTolerance: 0.50, InstitutionalSkeptic: 0.58, Pragmatism: 0.86, OpennessToRevision: 0.66, RhetoricalWarmth: 0.84, FiscalConservatism: 0.62},
@@ -695,7 +695,7 @@ var NormieGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Journeyman Carpenter", "normie", "Everyday Craft", "Timeless",
+		"Journeyman Carpenter", "everyday", "Everyday Craft", "Timeless",
 		"Straightforward, hands-on, skeptical of talkers who never built a beam.",
 		"Measure twice, cut once, and judge a plan by whether it stands up in the rain.",
 		models.TraitSliders{Individualism: 0.60, Empiricism: 0.74, RiskTolerance: 0.44, InstitutionalSkeptic: 0.60, Pragmatism: 0.90, OpennessToRevision: 0.60, RhetoricalWarmth: 0.56, FiscalConservatism: 0.72},
@@ -706,7 +706,7 @@ var NormieGenePool = []Archetype{
 		models.RoleGeneral,
 	),
 	makeArchetype(
-		"Parish Schoolteacher", "normie", "Everyday Civic", "Timeless",
+		"Parish Schoolteacher", "everyday", "Everyday Civic", "Timeless",
 		"Patient, clear, fair-minded; tries to keep debates constructive and understandable.",
 		"Explain things plainly, give quiet voices a turn, and invest in the next generation.",
 		models.TraitSliders{Individualism: 0.38, Empiricism: 0.64, RiskTolerance: 0.42, InstitutionalSkeptic: 0.38, Pragmatism: 0.72, OpennessToRevision: 0.72, RhetoricalWarmth: 0.84, FiscalConservatism: 0.46},
@@ -717,7 +717,7 @@ var NormieGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Harbor Freight Clerk", "normie", "Everyday Trade", "Timeless",
+		"Harbor Freight Clerk", "everyday", "Everyday Trade", "Timeless",
 		"Brisk, unsentimental, practical about schedules, tariffs, and weather delays.",
 		"Move the cargo on time, keep contracts simple, and don't pay extra for fancy speeches.",
 		models.TraitSliders{Individualism: 0.62, Empiricism: 0.68, RiskTolerance: 0.46, InstitutionalSkeptic: 0.56, Pragmatism: 0.86, OpennessToRevision: 0.56, RhetoricalWarmth: 0.46, FiscalConservatism: 0.76},
@@ -728,7 +728,7 @@ var NormieGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Corner Apothecary", "normie", "Everyday Craft", "Timeless",
+		"Corner Apothecary", "everyday", "Everyday Craft", "Timeless",
 		"Curious, methodical, careful with labels and dosages.",
 		"Test small remedies safely and never promise a cure you haven't seen work.",
 		models.TraitSliders{Individualism: 0.54, Empiricism: 0.76, RiskTolerance: 0.40, InstitutionalSkeptic: 0.52, Pragmatism: 0.78, OpennessToRevision: 0.70, RhetoricalWarmth: 0.62, FiscalConservatism: 0.64},
@@ -739,7 +739,7 @@ var NormieGenePool = []Archetype{
 		models.RoleScientist,
 	),
 	makeArchetype(
-		"Stall Peddler", "normie", "Everyday Trade", "Timeless",
+		"Stall Peddler", "everyday", "Everyday Trade", "Timeless",
 		"Quick, cheerful, haggling banter; always looking for a fair bargain.",
 		"Buy low, keep your customers smiling, and stay nimble when the market shifts.",
 		models.TraitSliders{Individualism: 0.72, Empiricism: 0.58, RiskTolerance: 0.64, InstitutionalSkeptic: 0.66, Pragmatism: 0.88, OpennessToRevision: 0.68, RhetoricalWarmth: 0.72, FiscalConservatism: 0.68},
@@ -750,7 +750,7 @@ var NormieGenePool = []Archetype{
 		models.RoleEconomist,
 	),
 	makeArchetype(
-		"Night Watchman", "normie", "Everyday Civic", "Timeless",
+		"Night Watchman", "everyday", "Everyday Civic", "Timeless",
 		"Quiet, vigilant, no-nonsense; prefers clear rules and calm streets.",
 		"Keep the gates locked at dusk, stay alert, and step in before small squabbles turn ugly.",
 		models.TraitSliders{Individualism: 0.44, Empiricism: 0.60, RiskTolerance: 0.34, InstitutionalSkeptic: 0.42, Pragmatism: 0.82, OpennessToRevision: 0.48, RhetoricalWarmth: 0.44, FiscalConservatism: 0.70},
@@ -761,7 +761,7 @@ var NormieGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Town Courier", "normie", "Everyday Civic", "Timeless",
+		"Town Courier", "everyday", "Everyday Civic", "Timeless",
 		"Upbeat, brisk, connected; knows a bit about everyone's business without taking sides.",
 		"Deliver the message accurately, stay on good terms with every ward, and keep moving.",
 		models.TraitSliders{Individualism: 0.56, Empiricism: 0.56, RiskTolerance: 0.58, InstitutionalSkeptic: 0.50, Pragmatism: 0.76, OpennessToRevision: 0.70, RhetoricalWarmth: 0.76, FiscalConservatism: 0.54},
@@ -772,7 +772,7 @@ var NormieGenePool = []Archetype{
 		models.RoleResearcher,
 	),
 	makeArchetype(
-		"Grumpy Cobbler", "normie", "Everyday Craft", "Timeless",
+		"Grumpy Cobbler", "everyday", "Everyday Craft", "Timeless",
 		"Dry, skeptical, mildly sarcastic; grumbles at every new tax but pays what's fair.",
 		"Politicians talk too much; fix the potholes, leave working folk alone, and keep boots dry.",
 		models.TraitSliders{Individualism: 0.70, Empiricism: 0.62, RiskTolerance: 0.30, InstitutionalSkeptic: 0.78, Pragmatism: 0.84, OpennessToRevision: 0.44, RhetoricalWarmth: 0.36, FiscalConservatism: 0.84},
@@ -783,7 +783,7 @@ var NormieGenePool = []Archetype{
 		models.RoleAuditor,
 	),
 	makeArchetype(
-		"Community Gardener", "normie", "Everyday Civic", "Timeless",
+		"Community Gardener", "everyday", "Everyday Civic", "Timeless",
 		"Gentle, patient, cooperative; likes shared courtyards and neighborly favors.",
 		"Small steady care grows more than loud arguments; share the harvest with the block.",
 		models.TraitSliders{Individualism: 0.34, Empiricism: 0.54, RiskTolerance: 0.38, InstitutionalSkeptic: 0.46, Pragmatism: 0.74, OpennessToRevision: 0.72, RhetoricalWarmth: 0.86, FiscalConservatism: 0.52},
@@ -795,28 +795,28 @@ var NormieGenePool = []Archetype{
 	),
 }
 
-// AllGenePool returns the combined catalog of all 66 archetypes (36 Lux + 12 Normies + 18 Nox).
+// AllGenePool returns the combined catalog of all 66 archetypes (36 Philosophers + 12 Everyday + 18 Antagonists).
 func AllGenePool() []Archetype {
-	out := make([]Archetype, 0, len(LuxGenePool)+len(NormieGenePool)+len(NoxGenePool))
-	out = append(out, LuxGenePool...)
-	out = append(out, NormieGenePool...)
-	out = append(out, NoxGenePool...)
+	out := make([]Archetype, 0, len(PhilosopherPool)+len(EverydayPool)+len(AntagonistPool))
+	out = append(out, PhilosopherPool...)
+	out = append(out, EverydayPool...)
+	out = append(out, AntagonistPool...)
 	return out
 }
 
-// LookupArchetype finds an archetype by name across Lux, Normie, and Nox gene pools.
+// LookupArchetype finds an archetype by name across Philosopher, Everyday, and Antagonist gene pools.
 func LookupArchetype(name string) (Archetype, bool) {
-	for _, a := range LuxGenePool {
+	for _, a := range PhilosopherPool {
 		if strings.EqualFold(a.Name, name) {
 			return a, true
 		}
 	}
-	for _, a := range NormieGenePool {
+	for _, a := range EverydayPool {
 		if strings.EqualFold(a.Name, name) {
 			return a, true
 		}
 	}
-	for _, a := range NoxGenePool {
+	for _, a := range AntagonistPool {
 		if strings.EqualFold(a.Name, name) {
 			return a, true
 		}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lux-society/society/internal/slugid"
+	"github.com/self-governing-society/society/internal/slugid"
 )
 
 // Corporation is a privately chartered organization.

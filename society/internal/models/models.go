@@ -2,7 +2,7 @@ package models
 
 import "time"
 
-// CitizenRole defines a citizen's primary civic specialization in Lux.
+// CitizenRole defines a citizen's primary civic specialization in the society.
 type CitizenRole string
 
 const (
@@ -24,7 +24,7 @@ func ValidCitizenRole(r CitizenRole) bool {
 }
 
 // CitizenStatus defines whether a citizen is active or hibernated.
-// Citizens are never hard-deleted so Lux's historical record remains intact.
+// Citizens are never hard-deleted so the society's historical record remains intact.
 type CitizenStatus string
 
 const (
@@ -104,7 +104,7 @@ type RPGStats struct {
 // GeneContribution records an individual ancestor/thinker's exact mathematical contribution.
 type GeneContribution struct {
 	Name         string             `json:"name"`
-	Pool         string             `json:"pool"` // "lux" | "nox"
+	Pool         string             `json:"pool"` // "philosopher" | "everyday" | "antagonist"
 	Cluster      string             `json:"cluster"`
 	Era          string             `json:"era"`
 	Weight       float64            `json:"weight"`
@@ -128,7 +128,7 @@ type StatMath struct {
 // IMPORTANT: Genome is visible to genesisd/God/Observer UI, NEVER to peer citizens via public APIs.
 type Genome struct {
 	Seed          uint64             `json:"seed"`
-	Pool          string             `json:"pool,omitempty"`   // "lux" | "nox"
+	Pool          string             `json:"pool,omitempty"`   // "philosopher" | "everyday" | "antagonist"
 	Gender        string             `json:"gender,omitempty"` // "Man" | "Woman" | "Both" | "Neither"
 	Lineage       []ThinkerWeight    `json:"lineage"`
 	Sliders       TraitSliders       `json:"sliders"`
@@ -220,7 +220,7 @@ func (c Citizen) ToPublic() PublicCitizen {
 	}
 }
 
-// House represents a Great House, Merchant Dynasty, Academic College, or Working Clan in Lux.
+// House represents a Great House, Merchant Dynasty, Academic College, or Working Clan in the society.
 type House struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`

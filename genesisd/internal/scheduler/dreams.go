@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lux-society/genesisd/internal/divine"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/divine"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
 )
 
 // describeActiveSubstances turns a citizen's currently active mind-altering elixirs into
@@ -56,7 +56,7 @@ func describeActiveSubstances(potions []ledger.PotionKind) (string, string) {
 const neutralDreamWeaverSystem = `You are a neutral, detached Dream-Weaver operating outside any citizen's identity.
 Given a set of divination draws (symbolic cards/omens) and a sleeper's most recent 1–2 personal journal entries (if any), weave a vivid, surreal, symbolic dream (3 to 5 sentences) in second person ("You dreamed of...") that organically fuses the archetypal imagery of the drawn omens with the sleeper's recent anxieties, hopes, or obsessions.
 Rules:
-- Stay 100% inside the fantasy city-state setting of Lux (spires, lanterns, ledgers, tides, sky-watch, markets, marble halls, bridges, taverns).
+- Stay 100% inside the fantasy city-state setting (spires, lanterns, ledgers, tides, sky-watch, markets, marble halls, bridges, taverns).
 - NEVER mention real-world Earth people, books, tarot deck names, I Ching, or software terms — translate every card's imagery and lesson into pure symbolic dream images!
 - Output plain prose only (no JSON, no markdown headings, no meta commentary).`
 
@@ -99,7 +99,7 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 
 	var journalBuf strings.Builder
 	if len(recent) == 0 {
-		journalBuf.WriteString("(No recent journal entries yet; anchor the dream in their station as a " + c.Race + " " + c.Profession + " in Lux.)")
+		journalBuf.WriteString("(No recent journal entries yet; anchor the dream in their station as a " + c.Race + " " + c.Profession + ".)")
 	} else {
 		for _, e := range recent {
 			fmt.Fprintf(&journalBuf, "- [Day %d, mood=%s] %s: %s\n", e.Tick, e.Mood, e.Title, clipRunes(e.Body, 280))

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/divine"
+	"github.com/self-governing-society/genesisd/internal/divine"
 )
 
 func TestDivineDrawsAndPsychedelicSpread(t *testing.T) {

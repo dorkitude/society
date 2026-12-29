@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Observation captures the current physical sky & weather of Lux (secretly mapped to a real-world
-// location in genesisd config—never revealing the real-world city name to citizens!).
+// Observation captures the current physical sky & weather of the society (secretly mapped to a
+// real-world location in genesisd config—never revealing the real-world city name to citizens!).
 type Observation struct {
 	TempF              float64   `json:"temp_f"`
 	FeelsLikeF         float64   `json:"feels_like_f"`
@@ -26,13 +26,13 @@ type Observation struct {
 	ObservedAt         time.Time `json:"observed_at"`
 }
 
-// FormatForLux renders an immersive in-world weather report with zero fourth-wall location leaks.
-func (o Observation) FormatForLux() string {
-	return o.FormatForLuxTick(0)
+// FormatForSociety renders an immersive in-world weather report with zero fourth-wall location leaks.
+func (o Observation) FormatForSociety() string {
+	return o.FormatForTick(0)
 }
 
-// FormatForLuxTick renders Lux's High Spire Sky-Watch with Day & Bell cadence and exact readings.
-func (o Observation) FormatForLuxTick(tick int64) string {
+// FormatForTick renders the society's High Spire Sky-Watch with Day & Bell cadence and exact readings.
+func (o Observation) FormatForTick(tick int64) string {
 	bells := []string{"Dawn-Bell", "High-Sun", "Dusk-Bell", "Star-Watch"}
 	day := (tick / 4) + 1
 	bell := bells[int(tick%4+4)%4]
@@ -55,7 +55,7 @@ type Oracle struct {
 	cachedAt   time.Time
 }
 
-// NewOracle constructs a weather oracle bound to secret coordinates (e.g., Berkeley for Lux).
+// NewOracle constructs a weather oracle bound to secret real-world coordinates.
 func NewOracle(lat, lon float64) *Oracle {
 	return &Oracle{
 		lat:        lat,
@@ -64,7 +64,7 @@ func NewOracle(lat, lon float64) *Oracle {
 	}
 }
 
-// Current returns the latest Lux sky observation (cached for 5 minutes).
+// Current returns the latest sky observation (cached for 5 minutes).
 func (o *Oracle) Current(ctx context.Context) (Observation, error) {
 	o.mu.Lock()
 	if !o.cachedAt.IsZero() && time.Since(o.cachedAt) < 5*time.Minute {

@@ -8,15 +8,15 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lux-society/society/internal/debate"
-	"github.com/lux-society/society/internal/market"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/debate"
+	"github.com/self-governing-society/society/internal/market"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 const maxRequestBodyBytes = 256 << 10 // 256 KiB hard JSON body cap
 
-// Server exposes Lux's read-only Observer/Public API and token-authenticated
+// Server exposes the society's read-only Observer/Public API and token-authenticated
 // genesisd endpoints (all citizen writes & private/viewer-scoped reads pass through genesisd
 // so citizen identity, ledger settlement, and blind-opening isolation cannot be spoofed).
 type Server struct {
@@ -117,6 +117,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /internal/v1/fantasy/expand", s.requireGenesis(s.handleFantasyExpand))
 	s.registerFlourishingRoutes()
 	s.registerLivingRoutes()
+	s.registerCoreEconomyRoutes()
 }
 
 func (s *Server) isGenesisAuth(r *http.Request) bool {
@@ -154,7 +155,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":          "ok",
-		"society":         "Lux",
+		"society":         s.st.SocietyName(r.Context()),
 		"current_tick":    tick,
 		"active_citizens": active,
 	})
@@ -319,7 +320,7 @@ func (s *Server) handleTownDigest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"society":             "Lux",
+		"society":             s.st.SocietyName(r.Context()),
 		"current_tick":        tick,
 		"active_citizens":     census.TotalActive,
 		"census":              census,
@@ -365,7 +366,7 @@ func (s *Server) handleObserverSnapshot(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"society":            "Lux",
+		"society":            s.st.SocietyName(r.Context()),
 		"current_tick":       tick,
 		"citizens":           citizens,
 		"bills":              bills,

@@ -114,7 +114,7 @@ func (c *Client) DrawPsychedelicTrance(ctx context.Context) ([]Card, error) {
 	return all, nil
 }
 
-// DrawWorldOmen draws a single ambient synchronicity card for Lux's daily chronicle.
+// DrawWorldOmen draws a single ambient synchronicity card for the society's daily chronicle.
 func (c *Client) DrawWorldOmen(ctx context.Context) (Card, error) {
 	cards, err := c.Draw(ctx, 1, "")
 	if err != nil || len(cards) == 0 {

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
 )
 
 func TestFireworksClientMeteringAdapterRoutingAndHTTPErrorRelease(t *testing.T) {
@@ -37,15 +37,15 @@ func TestFireworksClientMeteringAdapterRoutingAndHTTPErrorRelease(t *testing.T) 
 	client := llm.NewFireworksClient(srv.URL, "fw-test-key", led)
 	resp, err := client.Complete(ctx, llm.CompletionRequest{
 		ModelID:        "accounts/fireworks/models/glm-5p3-flash",
-		AdapterID:      "accounts/lux/models/sagan-lora-v1",
+		AdapterID:      "accounts/society/models/sagan-lora-v1",
 		Messages:       []llm.Message{{Role: "user", Content: "hello"}},
 		MaxTokens:      256,
 		SpendCategory:  ledger.SpendBaseTick,
-		CitizenID:      "lux-0001",
+		CitizenID:      "cit-0001",
 		InputUSDPer1M:  0.25,
 		OutputUSDPer1M: 0.75,
 	})
-	if err != nil || gotModel != "ok" || resp.ModelUsed != "accounts/lux/models/sagan-lora-v1" {
+	if err != nil || gotModel != "ok" || resp.ModelUsed != "accounts/society/models/sagan-lora-v1" {
 		t.Fatalf("unexpected Complete result: resp=%+v err=%v", resp, err)
 	}
 	// 1000*0.25 + 200*0.75 = 250 + 150 = 400 micro-USD.

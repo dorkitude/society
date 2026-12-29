@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/lux-society/society-laws/laws"
-	"github.com/lux-society/society/pkg/core"
+	"github.com/self-governing-society/society-laws/laws"
+	"github.com/self-governing-society/society/pkg/core"
 )
 
 // PROTECTED ENTRYPOINT — Owned by genesisd/platform operators.

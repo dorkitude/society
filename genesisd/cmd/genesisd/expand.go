@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
 )
 
 func cmdExpandFantasy(ctx context.Context, args []string) {
 	fs := flag.NewFlagSet("expand-fantasy", flag.ExitOnError)
-	cfgPath := fs.String("config", "data/lux/config.json", "Path to Lux config.json")
+	cfgPath := fs.String("config", "data/my-society/config.json", "Path to society config.json")
 	targetTotal := fs.Int("target", 250, "Idempotent target total citizen population")
 	seed := fs.Uint64("seed", 20261229, "Deterministic RNG seed for new fantasy citizens")
 	treasuryTopup := fs.Int64("treasury-topup", 15000, "Additional Treasury endowment for the expanded republic")
@@ -31,7 +31,7 @@ func cmdExpandFantasy(ctx context.Context, args []string) {
 		log.Fatal(err)
 	}
 	if cfg.GenesisToken == "" {
-		log.Fatal("LUX_GENESIS_TOKEN required")
+		log.Fatal("GENESIS_TOKEN required")
 	}
 
 	ledPath := filepath.Join(cfg.DataDir, "ledger.db")
@@ -118,7 +118,7 @@ func cmdExpandFantasy(ctx context.Context, args []string) {
 		totalBirthMinted += b.BirthCredits
 	}
 
-	// Recapitalize Lux Treasury for the 250-citizen metropolis (idempotent!).
+	// Recapitalize Treasury for the expanded metropolis (idempotent!).
 	if *treasuryTopup > 0 {
 		if _, err := led.Transfer(ctx, ledger.AccountFedIssuance, ledger.AccountTreasury, *treasuryTopup, "REPUBLIC_EXPANSION_TREASURY_ENDOWMENT", 0, "fantasy-treasury-topup"); err != nil && !errors.Is(err, ledger.ErrDuplicateIdemKey) {
 			log.Fatalf("treasury topup: %v", err)
@@ -129,7 +129,7 @@ func cmdExpandFantasy(ctx context.Context, args []string) {
 		log.Fatalf("CRITICAL: ledger conservation check failed: %v", err)
 	}
 
-	fmt.Printf("Lux Expanded to Fantasy Republic!\n  Upgraded Elders:   %d\n  New Citizens:      %d\n  Total Active:      %d\n  Houses/Colleges:   %d (vaults minted: %d lm)\n  Retainers Seeded:  %d\n  Birth Inheritances:%d lm\n  Treasury Top-Up:   %d lm\n  Conservation OK:   true\n",
-		out.UpgradedElders, out.CreatedCitizens, out.TotalActive,
+	fmt.Printf("Society %q expanded!\n  Upgraded Elders:   %d\n  New Citizens:      %d\n  Total Active:      %d\n  Houses/Colleges:   %d (vaults minted: %d lm)\n  Retainers Seeded:  %d\n  Birth Inheritances:%d lm\n  Treasury Top-Up:   %d lm\n  Conservation OK:   true\n",
+		cfg.SocietyName, out.UpgradedElders, out.CreatedCitizens, out.TotalActive,
 		len(out.HouseEndowments), totalHouseMinted, out.RetainersSeeded, totalBirthMinted, *treasuryTopup)
 }

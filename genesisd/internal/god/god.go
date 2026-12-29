@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
 )
 
 // Controller exposes God (Divine Decrees, Divine Inspirations) and Federal Reserve
-// (monetary policy, idempotent helicopter drops, Divine Grants) controls over Lux.
+// (monetary policy, idempotent helicopter drops, Divine Grants) controls over the society.
 type Controller struct {
 	cfg        config.Config
 	led        *ledger.Ledger
@@ -42,7 +42,7 @@ type DecreeInput struct {
 	EstimatedCredits int64  `json:"estimated_credits"`
 }
 
-// IssueDivineDecree auto-enacts a bill into Lux's law and broadcasts it to all active citizens.
+// IssueDivineDecree auto-enacts a bill into the society's law and broadcasts it to all active citizens.
 func (g *Controller) IssueDivineDecree(ctx context.Context, in DecreeInput) (map[string]any, error) {
 	if in.BillType == "" {
 		in.BillType = "divine_decree"
@@ -64,12 +64,12 @@ func (g *Controller) WhisperInspiration(ctx context.Context, citizenID, subject,
 	})
 }
 
-// FedMint prints new credits into Lux's public Treasury.
+// FedMint prints new credits into the society's public Treasury.
 func (g *Controller) FedMint(ctx context.Context, amount int64, reason string, tick int64) (string, error) {
 	return g.led.MintToTreasury(ctx, amount, reason, tick)
 }
 
-// FedBurn removes credits from Lux's public Treasury.
+// FedBurn removes credits from the society's public Treasury.
 func (g *Controller) FedBurn(ctx context.Context, amount int64, reason string, tick int64) (string, error) {
 	return g.led.BurnFromTreasury(ctx, amount, reason, tick)
 }
@@ -115,7 +115,7 @@ func (g *Controller) FedHelicopterDrop(ctx context.Context, dropID string, citiz
 	return count, nil
 }
 
-// Status summarizes Lux's live macroeconomic, budget, and society health state.
+// Status summarizes the society's live macroeconomic, budget, and society health state.
 type Status struct {
 	MonthKey            string  `json:"month_key"`
 	MonthlyBudgetUSD    float64 `json:"monthly_budget_usd"`

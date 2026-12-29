@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func (s *Server) registerLivingRoutes() {

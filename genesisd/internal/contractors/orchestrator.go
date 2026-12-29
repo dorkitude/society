@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
-	"github.com/lux-society/genesisd/internal/watchdog"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/watchdog"
 )
 
 const (
@@ -80,7 +80,7 @@ type JobResult struct {
 	CreditsCharged int64
 }
 
-// Orchestrator coordinates Lux's two non-voting infrastructure contractors (Kimi K on Fireworks + GLM)
+// Orchestrator coordinates the society's two non-voting infrastructure contractors (Kimi K on Fireworks + GLM)
 // exclusively via genesisd: isolated git worktree -> Context-aware Author PR -> Safe symlink-checked apply
 // -> Secret-stripped go test -> Clean re-apply & explicit path staging (zero test artifacts, hooks disabled)
 // -> Cross-Review -> Mutual "merge" -> Watchdog live deploy + rollback.
@@ -89,7 +89,7 @@ type Orchestrator struct {
 	led   *ledger.Ledger
 	llmCl llm.Client
 	sup   *watchdog.Supervisor
-	mu    sync.Mutex // Serializes merges into Lux's main branch
+	mu    sync.Mutex // Serializes merges into the society's main branch
 }
 
 // NewOrchestrator constructs a Kimi K + GLM cross-review coordinator.
@@ -160,7 +160,7 @@ func (o *Orchestrator) ExecuteJob(ctx context.Context, in JobInput) (JobResult, 
 	}
 
 	branchName := fmt.Sprintf("pr-%s-%s", sanitizeBranch(in.JobID), uuid.NewString()[:8])
-	wtDir, err := os.MkdirTemp("", "lux-wt-*")
+	wtDir, err := os.MkdirTemp("", "society-wt-*")
 	if err != nil {
 		return JobResult{}, err
 	}
@@ -243,7 +243,7 @@ func (o *Orchestrator) ExecuteJob(ctx context.Context, in JobInput) (JobResult, 
 		if stageInfo, err := runGitSafe(ctx, wtDir, "ls-files", "--stage"); err == nil && strings.Contains(stageInfo, "120000 ") {
 			_, _ = runGitSafe(ctx, wtDir, "reset", "--hard", "HEAD")
 			_, _ = runGitSafe(ctx, wtDir, "clean", "-fdx")
-			reviewFeedback = fmt.Sprintf("Round %d: Symlinks are forbidden in Lux repository.", round)
+			reviewFeedback = fmt.Sprintf("Round %d: Symlinks are forbidden in the society repository.", round)
 			continue
 		}
 		if statusOut, err := runGitSafe(ctx, wtDir, "status", "--porcelain"); err == nil && strings.TrimSpace(statusOut) != "" {
@@ -310,7 +310,7 @@ func (o *Orchestrator) ExecuteJob(ctx context.Context, in JobInput) (JobResult, 
 			if out, err := runGitSafe(ctx, wtDir, "reset", "--soft", "main"); err != nil {
 				return JobResult{}, fmt.Errorf("squash wip commits: %w\n%s", err, out)
 			}
-			commitMsg := fmt.Sprintf("Lux PR [%s]: %s\n\nAuthor: %s\nReviewer: %s\nRounds: %d\nReview: %s",
+			commitMsg := fmt.Sprintf("Society PR [%s]: %s\n\nAuthor: %s\nReviewer: %s\nRounds: %d\nReview: %s",
 				in.JobID, in.Title, authorModel, reviewerModel, round, dec.Comments)
 			if out, err := runGitSafe(ctx, wtDir, "commit", "-m", commitMsg); err != nil {
 				return JobResult{}, fmt.Errorf("commit PR: %w\n%s", err, out)
@@ -672,13 +672,13 @@ func truncate(s string, max int) string {
 	return s[:max] + "\n...[truncated]"
 }
 
-const contractorAuthorSystem = `You are a non-voting Go infrastructure contractor (hidden Master Artificer) for Lux's society codebase.
+const contractorAuthorSystem = `You are a non-voting Go infrastructure contractor (hidden Master Artificer) for this self-governing society codebase.
 Citizens write World Charters in in-world fantasy prose describing new civic institutions, registries, or mechanics; translate their institutional specification cleanly into minimal, race-free Go tables, API endpoints, and unit tests in society/.
 IMPORTANT: To stay concise and avoid truncation, ALWAYS put new logic in NEW files via "files" (e.g. internal/api/feature.go, internal/api/feature_test.go) and use small surgical "patches" (exact target -> replacement) for existing large files like internal/api/server.go and internal/store/db.go. NEVER reprint an entire existing large file!
 Respond ONLY with strict JSON:
 {"summary":"...","files":[{"path":"relative/new_file.go","content":"..."}],"patches":[{"path":"internal/api/server.go","target":"exact existing snippet","replacement":"updated snippet"}],"vote":"merge"}`
 
-const contractorReviewerSystem = `You are a non-voting Go senior code reviewer for Lux's society codebase.
+const contractorReviewerSystem = `You are a non-voting Go senior code reviewer for this self-governing society codebase.
 Audit the git diff and test output for bugs, security leaks, race conditions, or broken invariants.
 Vote "merge" ONLY if the diff is clean, safe, tested, and matches the specification; otherwise vote "request_changes" with concrete fixes.
 Respond ONLY with strict JSON:

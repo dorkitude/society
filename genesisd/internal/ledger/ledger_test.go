@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
 )
 
 func TestLedgerConservationIdempotencyRetryAndZeroBudgetFreeze(t *testing.T) {

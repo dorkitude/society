@@ -1,4 +1,4 @@
-module github.com/lux-society/genesisd
+module github.com/self-governing-society/genesisd
 
 go 1.27.5
 

@@ -1,0 +1,599 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// NPCShopItem is a scarce NPC shop good whose price floats daily via supply & demand.
+type NPCShopItem struct {
+	Code           string `json:"code"`
+	ShopName       string `json:"shop_name"`
+	Name           string `json:"name"`
+	Category       string `json:"category"` // food | elixir | gear
+	BasePrice      int64  `json:"base_price"`
+	CurrentPrice   int64  `json:"current_price"`
+	DailyRestock   int    `json:"daily_restock"`
+	StockRemaining int    `json:"stock_remaining"`
+	DemandThisTick int    `json:"demand_this_tick"`
+	TotalSold      int    `json:"total_sold"`
+	MoodDelta      int    `json:"mood_delta"`
+	UpdatedTick    int64  `json:"updated_tick"`
+}
+
+// LandParcel is an ownable, leasable, and purchasable tract of arable land.
+// Born-rich landowners start holding parcels, can charge daily rent, or list plots for sale to farmers!
+type LandParcel struct {
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	District        string  `json:"district"`
+	Fertility       float64 `json:"fertility"` // 0.75 - 1.40 yield multiplier
+	OwnerID         string  `json:"owner_id"`
+	OwnerHandle     string  `json:"owner_handle,omitempty"`
+	TenantID        string  `json:"tenant_id,omitempty"`
+	TenantHandle    string  `json:"tenant_handle,omitempty"`
+	RentPerDay      int64   `json:"rent_per_day"`
+	ForSale         bool    `json:"for_sale"`
+	SalePrice       int64   `json:"sale_price"`
+	LastHarvestTick int64   `json:"last_harvest_tick"`
+	LastRentTick    int64   `json:"last_rent_tick"`
+	UpdatedAt       string  `json:"updated_at"`
+}
+
+// FarmFoodListing is fresh food grown by a citizen farmer and sold P2P to other citizens
+// (competing directly against scarce/inflating NPC shop prices!).
+type FarmFoodListing struct {
+	ID           string `json:"id"`
+	FarmerID     string `json:"farmer_id"`
+	FarmerHandle string `json:"farmer_handle,omitempty"`
+	ParcelID     string `json:"parcel_id"`
+	ParcelName   string `json:"parcel_name,omitempty"`
+	FoodName     string `json:"food_name"`
+	UnitPrice    int64  `json:"unit_price"`
+	UnitsLeft    int    `json:"units_left"`
+	MoodDelta    int    `json:"mood_delta"`
+	HarvestTick  int64  `json:"harvest_tick"`
+	CreatedAt    string `json:"created_at"`
+}
+
+// DueLandRent represents a daily rent obligation from tenant -> landowner settled by genesisd.
+type DueLandRent struct {
+	ParcelID   string `json:"parcel_id"`
+	ParcelName string `json:"parcel_name"`
+	TenantID   string `json:"tenant_id"`
+	OwnerID    string `json:"owner_id"`
+	RentPerDay int64  `json:"rent_per_day"`
+}
+
+var defaultNPCShopCatalog = []NPCShopItem{
+	// Grand Hearth Provisions (Food & Drink — limited daily stock so farmers matter!)
+	{Code: "hearth_stew", ShopName: "Grand Hearth Provisions", Name: "Warm Hearth Stew & Bread", Category: "food", BasePrice: 3, CurrentPrice: 3, DailyRestock: 10, StockRemaining: 10, MoodDelta: 12},
+	{Code: "artisan_tea", ShopName: "Grand Hearth Provisions", Name: "Artisan Herbal Tea & Cakes", Category: "food", BasePrice: 5, CurrentPrice: 5, DailyRestock: 8, StockRemaining: 8, MoodDelta: 15},
+	{Code: "tavern_ale", ShopName: "Grand Hearth Provisions", Name: "Spiced Tavern Ale & Roast", Category: "food", BasePrice: 6, CurrentPrice: 6, DailyRestock: 7, StockRemaining: 7, MoodDelta: 17},
+	{Code: "spiced_wine", ShopName: "Grand Hearth Provisions", Name: "Vintage Spiced Wine & Cheese", Category: "food", BasePrice: 9, CurrentPrice: 9, DailyRestock: 5, StockRemaining: 5, MoodDelta: 21},
+	{Code: "fine_feast", ShopName: "Grand Hearth Provisions", Name: "Grand Banquet Platter", Category: "food", BasePrice: 15, CurrentPrice: 15, DailyRestock: 3, StockRemaining: 3, MoodDelta: 28},
+
+	// Silver-Flask Apothecary (Mind-Altering Elixirs — scarce daily vials!)
+	{Code: "liquid_courage", ShopName: "Silver-Flask Apothecary", Name: "Liquid Courage (Berserker Mead)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
+	{Code: "silver_tongue", ShopName: "Silver-Flask Apothecary", Name: "Velvet Absinthe (Silver-Tongue)", Category: "elixir", BasePrice: 14, CurrentPrice: 14, DailyRestock: 4, StockRemaining: 4},
+	{Code: "iron_nerve", ShopName: "Silver-Flask Apothecary", Name: "Iron-Nerve Tonic (Black Tea)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
+	{Code: "psychedelic_elixir", ShopName: "Silver-Flask Apothecary", Name: "Astral Lotus (Psychedelic Elixir)", Category: "elixir", BasePrice: 22, CurrentPrice: 22, DailyRestock: 3, StockRemaining: 3},
+	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion (Elixir of Insight)", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
+
+	// Loom & Brass Boutique (Vanity & Rare Wearables — limited runs!)
+	{Code: "star_thread_cloak", ShopName: "Loom & Brass Boutique", Name: "Star-Thread Velvet Cloak", Category: "gear", BasePrice: 18, CurrentPrice: 18, DailyRestock: 3, StockRemaining: 3},
+	{Code: "astrolabe_lapel_pin", ShopName: "Loom & Brass Boutique", Name: "Gilded Astrolabe Lapel Pin", Category: "gear", BasePrice: 15, CurrentPrice: 15, DailyRestock: 3, StockRemaining: 3},
+	{Code: "spectacles_of_assay", ShopName: "Loom & Brass Boutique", Name: "Spectacles of True Assay (+1 PER)", Category: "gear", BasePrice: 55, CurrentPrice: 55, DailyRestock: 1, StockRemaining: 1},
+	{Code: "cowl_of_deduction", ShopName: "Loom & Brass Boutique", Name: "Cowl of Quiet Deduction (+1 INT)", Category: "gear", BasePrice: 65, CurrentPrice: 65, DailyRestock: 1, StockRemaining: 1},
+	{Code: "orators_clasp", ShopName: "Loom & Brass Boutique", Name: "Aurelian Orator's Clasp (+1 CHA)", Category: "gear", BasePrice: 55, CurrentPrice: 55, DailyRestock: 1, StockRemaining: 1},
+	{Code: "architects_calipers", ShopName: "Loom & Brass Boutique", Name: "Master Architect's Calipers (+1 INT, +1 PER)", Category: "gear", BasePrice: 120, CurrentPrice: 120, DailyRestock: 1, StockRemaining: 1},
+}
+
+var defaultLandParcelTemplates = []struct {
+	id, name, district string
+	fertility          float64
+	rent, salePrice    int64
+	forSale            bool
+}{
+	{"parcel-river-01", "Solis River Meadow", "River Valley", 1.35, 6, 160, false},
+	{"parcel-river-02", "Golden Silt Bottomland", "River Valley", 1.40, 7, 180, true},
+	{"parcel-river-03", "Willow Bend Acre", "River Valley", 1.25, 5, 140, true},
+	{"parcel-river-04", "Millrace Loam Plot", "River Valley", 1.30, 6, 155, false},
+	{"parcel-terrace-01", "Vance Sun-Terrace", "Aqueduct Terraces", 1.20, 5, 130, false},
+	{"parcel-terrace-02", "Starweaver Orchard", "Aqueduct Terraces", 1.30, 6, 150, true},
+	{"parcel-terrace-03", "Upper Sluice Vineyard", "Aqueduct Terraces", 1.25, 6, 145, false},
+	{"parcel-terrace-04", "Clover Cistern Plot", "Aqueduct Terraces", 1.15, 4, 115, true},
+	{"parcel-south-01", "Ironvein South Acre", "South Commons", 1.05, 4, 100, false},
+	{"parcel-south-02", "Ashblood Barley Field", "South Commons", 1.10, 4, 110, true},
+	{"parcel-south-03", "Hearth-Ward Grain Strip", "South Commons", 1.15, 4, 120, true},
+	{"parcel-south-04", "Oakhart Pasture & Rye", "South Commons", 1.20, 5, 135, false},
+	{"parcel-west-01", "Corvus West Holdings", "West March", 1.00, 3, 95, true},
+	{"parcel-west-02", "Sterling Mill Acre", "West March", 1.10, 4, 110, false},
+	{"parcel-west-03", "Linden Grove Allotment", "West March", 1.05, 3, 90, true},
+	{"parcel-west-04", "Cairn Stony Terrace", "West March", 0.90, 2, 75, true},
+	{"parcel-north-01", "Frost-Line Root Field", "North Rise", 0.95, 3, 85, true},
+	{"parcel-north-02", "Spire-Shadow Orchard", "North Rise", 1.05, 4, 105, false},
+	{"parcel-north-03", "Quarry-Edge Garden", "North Rise", 0.85, 2, 70, true},
+	{"parcel-north-04", "Lantern-Road Market Garden", "North Rise", 1.20, 5, 130, true},
+}
+
+func (s *Store) initCoreEconomySchema(ctx context.Context) error {
+	const ddl = `
+CREATE TABLE IF NOT EXISTS npc_shop_items (
+	code            TEXT PRIMARY KEY,
+	shop_name       TEXT NOT NULL,
+	name            TEXT NOT NULL,
+	category        TEXT NOT NULL,
+	base_price      INTEGER NOT NULL,
+	current_price   INTEGER NOT NULL,
+	daily_restock   INTEGER NOT NULL,
+	stock_remaining INTEGER NOT NULL,
+	demand_this_tick INTEGER NOT NULL DEFAULT 0,
+	total_sold      INTEGER NOT NULL DEFAULT 0,
+	mood_delta      INTEGER NOT NULL DEFAULT 0,
+	updated_tick    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS land_parcels (
+	id                TEXT PRIMARY KEY,
+	name              TEXT NOT NULL,
+	district          TEXT NOT NULL,
+	fertility         REAL NOT NULL DEFAULT 1.0,
+	owner_id          TEXT NOT NULL DEFAULT '',
+	tenant_id         TEXT NOT NULL DEFAULT '',
+	rent_per_day      INTEGER NOT NULL DEFAULT 4,
+	for_sale          INTEGER NOT NULL DEFAULT 0,
+	sale_price        INTEGER NOT NULL DEFAULT 120,
+	last_harvest_tick INTEGER NOT NULL DEFAULT -10,
+	last_rent_tick    INTEGER NOT NULL DEFAULT 0,
+	updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_land_owner ON land_parcels(owner_id);
+CREATE INDEX IF NOT EXISTS idx_land_tenant ON land_parcels(tenant_id);
+
+CREATE TABLE IF NOT EXISTS farm_food_listings (
+	id           TEXT PRIMARY KEY,
+	farmer_id    TEXT NOT NULL REFERENCES citizens(id) ON DELETE RESTRICT,
+	parcel_id    TEXT NOT NULL REFERENCES land_parcels(id) ON DELETE RESTRICT,
+	food_name    TEXT NOT NULL,
+	unit_price   INTEGER NOT NULL CHECK (unit_price > 0),
+	units_left   INTEGER NOT NULL CHECK (units_left >= 0),
+	mood_delta   INTEGER NOT NULL DEFAULT 16,
+	harvest_tick INTEGER NOT NULL,
+	created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_farm_food_active ON farm_food_listings(units_left DESC, unit_price ASC);
+`
+	if _, err := s.writer.ExecContext(ctx, ddl); err != nil {
+		return err
+	}
+	// Idempotently seed NPC shop items
+	for _, it := range defaultNPCShopCatalog {
+		_, _ = s.writer.ExecContext(ctx, `
+			INSERT OR IGNORE INTO npc_shop_items (code, shop_name, name, category, base_price, current_price, daily_restock, stock_remaining, demand_this_tick, total_sold, mood_delta, updated_tick)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0)`,
+			it.Code, it.ShopName, it.Name, it.Category, it.BasePrice, it.CurrentPrice, it.DailyRestock, it.StockRemaining, it.MoodDelta)
+	}
+	return nil
+}
+
+// EnsureLandParcelsSeeded lazily assigns the 20 arable land parcels to born-rich landowners
+// (Patricians first, then Merchants, then any active citizens) if land_parcels is empty.
+func (s *Store) EnsureLandParcelsSeeded(ctx context.Context) error {
+	var cnt int
+	if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM land_parcels`).Scan(&cnt); err != nil || cnt > 0 {
+		return err
+	}
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT id FROM citizens WHERE status = 'active'
+		ORDER BY CASE estate_tier
+			WHEN 'patrician' THEN 1
+			WHEN 'merchant' THEN 2
+			WHEN 'scholar' THEN 3
+			WHEN 'artisan' THEN 4
+			ELSE 5 END ASC, id ASC LIMIT 20`)
+	if err != nil {
+		return err
+	}
+	var owners []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			owners = append(owners, id)
+		}
+	}
+	_ = rows.Close()
+	if len(owners) == 0 {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for i, tpl := range defaultLandParcelTemplates {
+		ownerID := owners[i%len(owners)]
+		fs := 0
+		if tpl.forSale {
+			fs = 1
+		}
+		_, _ = s.writer.ExecContext(ctx, `
+			INSERT OR IGNORE INTO land_parcels (id, name, district, fertility, owner_id, tenant_id, rent_per_day, for_sale, sale_price, last_harvest_tick, last_rent_tick, updated_at)
+			VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, -10, 0, ?)`,
+			tpl.id, tpl.name, tpl.district, tpl.fertility, ownerID, tpl.rent, fs, tpl.salePrice, now)
+	}
+	return nil
+}
+
+// ListNPCShopItems returns all NPC shop goods with live stock & supply/demand prices.
+func (s *Store) ListNPCShopItems(ctx context.Context) ([]NPCShopItem, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT code, shop_name, name, category, base_price, current_price, daily_restock, stock_remaining, demand_this_tick, total_sold, mood_delta, updated_tick
+		FROM npc_shop_items ORDER BY category ASC, current_price ASC, code ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NPCShopItem
+	for rows.Next() {
+		var it NPCShopItem
+		if err := rows.Scan(&it.Code, &it.ShopName, &it.Name, &it.Category, &it.BasePrice, &it.CurrentPrice, &it.DailyRestock, &it.StockRemaining, &it.DemandThisTick, &it.TotalSold, &it.MoodDelta, &it.UpdatedTick); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// LookupNPCShopItem returns a single NPC shop item's current stock & dynamic price.
+func (s *Store) LookupNPCShopItem(ctx context.Context, code string) (NPCShopItem, error) {
+	var it NPCShopItem
+	err := s.reader.QueryRowContext(ctx, `
+		SELECT code, shop_name, name, category, base_price, current_price, daily_restock, stock_remaining, demand_this_tick, total_sold, mood_delta, updated_tick
+		FROM npc_shop_items WHERE code = ?`, strings.ToLower(strings.TrimSpace(code))).Scan(
+		&it.Code, &it.ShopName, &it.Name, &it.Category, &it.BasePrice, &it.CurrentPrice, &it.DailyRestock, &it.StockRemaining, &it.DemandThisTick, &it.TotalSold, &it.MoodDelta, &it.UpdatedTick)
+	if errors.Is(err, sql.ErrNoRows) {
+		return it, ErrNotFound
+	}
+	return it, err
+}
+
+// ConsumeNPCShopStock atomically decrements stock_remaining by 1 and increments demand_this_tick.
+// Even when out of stock, increments demand_this_tick so unmet demand pushes tomorrow's price upward!
+func (s *Store) ConsumeNPCShopStock(ctx context.Context, code string, tick int64) (NPCShopItem, error) {
+	code = strings.ToLower(strings.TrimSpace(code))
+	var it NPCShopItem
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `
+			SELECT code, shop_name, name, category, base_price, current_price, daily_restock, stock_remaining, demand_this_tick, total_sold, mood_delta, updated_tick
+			FROM npc_shop_items WHERE code = ?`, code).Scan(
+			&it.Code, &it.ShopName, &it.Name, &it.Category, &it.BasePrice, &it.CurrentPrice, &it.DailyRestock, &it.StockRemaining, &it.DemandThisTick, &it.TotalSold, &it.MoodDelta, &it.UpdatedTick); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if it.StockRemaining <= 0 {
+			_, _ = tx.ExecContext(ctx, `UPDATE npc_shop_items SET demand_this_tick = demand_this_tick + 1 WHERE code = ?`, code)
+			return fmt.Errorf("%w: %s is sold out at %s today (try buying from a farmer or wait for tomorrow's restock!)", ErrInvalidInput, it.Name, it.ShopName)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE npc_shop_items SET stock_remaining = stock_remaining - 1, demand_this_tick = demand_this_tick + 1, total_sold = total_sold + 1, updated_tick = ?
+			WHERE code = ?`, tick, code); err != nil {
+			return err
+		}
+		it.StockRemaining--
+		it.DemandThisTick++
+		it.TotalSold++
+		return nil
+	})
+	return it, err
+}
+
+// RestockAndRepriceNPCShops runs once per Day to adjust every NPC shop item's price by supply & demand
+// and replenish daily limited stock.
+func (s *Store) RestockAndRepriceNPCShops(ctx context.Context, tick int64) (int, error) {
+	items, err := s.ListNPCShopItems(ctx)
+	if err != nil {
+		return 0, err
+	}
+	err = s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		for _, it := range items {
+			ratio := float64(it.DemandThisTick) / math.Max(1.0, float64(it.DailyRestock))
+			newPrice := float64(it.CurrentPrice)
+			switch {
+			case ratio >= 1.2:
+				newPrice *= 1.25 // Oversubscribed / sold out with unmet demand -> sharp surge!
+			case ratio >= 0.8:
+				newPrice *= 1.15 // High demand -> price rises
+			case ratio < 0.25 && it.CurrentPrice > it.BasePrice/2:
+				newPrice *= 0.90 // Weak demand -> markdown toward floor
+			}
+			minP := math.Max(1.0, math.Round(float64(it.BasePrice)*0.5))
+			maxP := math.Max(minP+1, math.Round(float64(it.BasePrice)*3.0))
+			finalP := int64(math.Round(math.Max(minP, math.Min(maxP, newPrice))))
+			if finalP < 1 {
+				finalP = 1
+			}
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE npc_shop_items
+				SET current_price = ?, stock_remaining = daily_restock, demand_this_tick = 0, updated_tick = ?
+				WHERE code = ?`, finalP, tick, it.Code); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return len(items), err
+}
+
+// ListLandParcels returns all land parcels with owner and tenant handles.
+func (s *Store) ListLandParcels(ctx context.Context) ([]LandParcel, error) {
+	_ = s.EnsureLandParcelsSeeded(ctx)
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT lp.id, lp.name, lp.district, lp.fertility, lp.owner_id, COALESCE(co.handle, lp.owner_id),
+		       lp.tenant_id, COALESCE(ct.handle, lp.tenant_id), lp.rent_per_day, lp.for_sale, lp.sale_price,
+		       lp.last_harvest_tick, lp.last_rent_tick, lp.updated_at
+		FROM land_parcels lp
+		LEFT JOIN citizens co ON co.id = lp.owner_id
+		LEFT JOIN citizens ct ON ct.id = lp.tenant_id
+		ORDER BY lp.district ASC, lp.id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LandParcel
+	for rows.Next() {
+		var lp LandParcel
+		var fs int
+		if err := rows.Scan(&lp.ID, &lp.Name, &lp.District, &lp.Fertility, &lp.OwnerID, &lp.OwnerHandle,
+			&lp.TenantID, &lp.TenantHandle, &lp.RentPerDay, &fs, &lp.SalePrice, &lp.LastHarvestTick, &lp.LastRentTick, &lp.UpdatedAt); err != nil {
+			return nil, err
+		}
+		lp.ForSale = fs != 0
+		out = append(out, lp)
+	}
+	return out, rows.Err()
+}
+
+// SetLandTerms lets a landowner adjust rent_per_day, list land for_sale, and set sale_price.
+func (s *Store) SetLandTerms(ctx context.Context, parcelID, ownerID string, rentPerDay int64, forSale bool, salePrice int64) (LandParcel, error) {
+	_ = s.EnsureLandParcelsSeeded(ctx)
+	if rentPerDay < 0 || rentPerDay > 50 {
+		return LandParcel{}, fmt.Errorf("%w: rent_per_day must be 0..50", ErrInvalidInput)
+	}
+	if forSale && (salePrice < 20 || salePrice > 5000) {
+		return LandParcel{}, fmt.Errorf("%w: sale_price must be 20..5000 when listed for_sale", ErrInvalidInput)
+	}
+	var lp LandParcel
+	var curOwner string
+	if err := s.reader.QueryRowContext(ctx, `SELECT owner_id FROM land_parcels WHERE id = ?`, parcelID).Scan(&curOwner); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return lp, ErrNotFound
+		}
+		return lp, err
+	}
+	if curOwner != ownerID {
+		return lp, fmt.Errorf("%w: only landowner %s may change terms on %s", ErrForbidden, curOwner, parcelID)
+	}
+	fs := 0
+	if forSale {
+		fs = 1
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.writer.ExecContext(ctx, `
+		UPDATE land_parcels SET rent_per_day = ?, for_sale = ?, sale_price = CASE WHEN ? > 0 THEN ? ELSE sale_price END, updated_at = ?
+		WHERE id = ?`, rentPerDay, fs, salePrice, salePrice, now, parcelID)
+	if err != nil {
+		return lp, err
+	}
+	return s.GetLandParcel(ctx, parcelID)
+}
+
+// GetLandParcel fetches a single land parcel by ID.
+func (s *Store) GetLandParcel(ctx context.Context, parcelID string) (LandParcel, error) {
+	_ = s.EnsureLandParcelsSeeded(ctx)
+	var lp LandParcel
+	var fs int
+	err := s.reader.QueryRowContext(ctx, `
+		SELECT id, name, district, fertility, owner_id, tenant_id, rent_per_day, for_sale, sale_price, last_harvest_tick, last_rent_tick, updated_at
+		FROM land_parcels WHERE id = ?`, parcelID).Scan(
+		&lp.ID, &lp.Name, &lp.District, &lp.Fertility, &lp.OwnerID, &lp.TenantID, &lp.RentPerDay, &fs, &lp.SalePrice, &lp.LastHarvestTick, &lp.LastRentTick, &lp.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return lp, ErrNotFound
+	}
+	lp.ForSale = fs != 0
+	return lp, err
+}
+
+// LeaseLand assigns a citizen/farmer as tenant of an unleased land parcel.
+func (s *Store) LeaseLand(ctx context.Context, parcelID, tenantID string, tick int64) (LandParcel, error) {
+	lp, err := s.GetLandParcel(ctx, parcelID)
+	if err != nil {
+		return lp, err
+	}
+	if lp.OwnerID == tenantID {
+		return lp, fmt.Errorf("%w: you already own %s", ErrInvalidInput, parcelID)
+	}
+	if lp.TenantID != "" && lp.TenantID != tenantID {
+		return lp, fmt.Errorf("%w: parcel %s is already leased to %s", ErrInvalidInput, parcelID, lp.TenantID)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = s.writer.ExecContext(ctx, `UPDATE land_parcels SET tenant_id = ?, last_rent_tick = ?, updated_at = ? WHERE id = ?`, tenantID, tick, now, parcelID)
+	if err != nil {
+		return lp, err
+	}
+	return s.GetLandParcel(ctx, parcelID)
+}
+
+// TransferLandOwnership completes a land sale (after genesisd transfers sale_price Lumens buyer -> seller!).
+func (s *Store) TransferLandOwnership(ctx context.Context, parcelID, buyerID string, tick int64) (LandParcel, error) {
+	lp, err := s.GetLandParcel(ctx, parcelID)
+	if err != nil {
+		return lp, err
+	}
+	if !lp.ForSale {
+		return lp, fmt.Errorf("%w: parcel %s is not listed for sale", ErrInvalidInput, parcelID)
+	}
+	if lp.OwnerID == buyerID {
+		return lp, fmt.Errorf("%w: you already own %s", ErrInvalidInput, parcelID)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = s.writer.ExecContext(ctx, `
+		UPDATE land_parcels SET owner_id = ?, tenant_id = '', for_sale = 0, last_rent_tick = ?, updated_at = ?
+		WHERE id = ?`, buyerID, tick, now, parcelID)
+	if err != nil {
+		return lp, err
+	}
+	return s.GetLandParcel(ctx, parcelID)
+}
+
+// ListDueLandRents returns all active leases whose daily rent is due on tick.
+func (s *Store) ListDueLandRents(ctx context.Context, tick int64) ([]DueLandRent, error) {
+	_ = s.EnsureLandParcelsSeeded(ctx)
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT id, name, tenant_id, owner_id, rent_per_day
+		FROM land_parcels
+		WHERE tenant_id != '' AND owner_id != '' AND tenant_id != owner_id AND rent_per_day > 0 AND last_rent_tick < ?`, tick)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DueLandRent
+	for rows.Next() {
+		var r DueLandRent
+		if err := rows.Scan(&r.ParcelID, &r.ParcelName, &r.TenantID, &r.OwnerID, &r.RentPerDay); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// MarkLandRentSettled updates last_rent_tick (or evicts tenant if defaulted).
+func (s *Store) MarkLandRentSettled(ctx context.Context, parcelID string, tick int64, evicted bool) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if evicted {
+		_, err := s.writer.ExecContext(ctx, `UPDATE land_parcels SET tenant_id = '', last_rent_tick = ?, updated_at = ? WHERE id = ?`, tick, now, parcelID)
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx, `UPDATE land_parcels SET last_rent_tick = ?, updated_at = ? WHERE id = ?`, tick, now, parcelID)
+	return err
+}
+
+// HarvestAndListFood lets a landowner or tenant grow fresh food on their parcel and list it P2P!
+// Farmers (profession == yeoman_farmer) harvest +50% more units!
+func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, foodName string, unitPrice int64, tick int64) (FarmFoodListing, error) {
+	lp, err := s.GetLandParcel(ctx, parcelID)
+	if err != nil {
+		return FarmFoodListing{}, err
+	}
+	// If parcel has a tenant, only tenant farms it; otherwise owner farms it.
+	if lp.TenantID != "" && lp.TenantID != farmerID {
+		return FarmFoodListing{}, fmt.Errorf("%w: parcel %s is leased to tenant %s", ErrForbidden, parcelID, lp.TenantID)
+	}
+	if lp.TenantID == "" && lp.OwnerID != farmerID {
+		return FarmFoodListing{}, fmt.Errorf("%w: you must own or lease %s to farm it", ErrForbidden, parcelID)
+	}
+	if tick-lp.LastHarvestTick < 2 {
+		return FarmFoodListing{}, fmt.Errorf("%w: %s was already harvested on Day %d (crops need 2 Days to regrow)", ErrInvalidInput, lp.Name, lp.LastHarvestTick)
+	}
+	if unitPrice <= 0 || unitPrice > 60 {
+		unitPrice = 4
+	}
+	foodName = strings.TrimSpace(foodName)
+	if foodName == "" {
+		foodName = fmt.Sprintf("Fresh Harvest from %s", lp.Name)
+	}
+	var prof string
+	_ = s.reader.QueryRowContext(ctx, `SELECT profession FROM citizens WHERE id = ?`, farmerID).Scan(&prof)
+	baseUnits := 4.0 * lp.Fertility
+	if prof == "yeoman_farmer" {
+		baseUnits *= 1.5
+	}
+	units := int(math.Max(2, math.Round(baseUnits)))
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	rec := FarmFoodListing{
+		ID:          "farm-" + uuid.NewString()[:12],
+		FarmerID:    farmerID,
+		ParcelID:    lp.ID,
+		ParcelName:  lp.Name,
+		FoodName:    foodName,
+		UnitPrice:   unitPrice,
+		UnitsLeft:   units,
+		MoodDelta:   18,
+		HarvestTick: tick,
+		CreatedAt:   now,
+	}
+	err = s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE land_parcels SET last_harvest_tick = ?, updated_at = ? WHERE id = ?`, tick, now, lp.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO farm_food_listings (id, farmer_id, parcel_id, food_name, unit_price, units_left, mood_delta, harvest_tick, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			rec.ID, rec.FarmerID, rec.ParcelID, rec.FoodName, rec.UnitPrice, rec.UnitsLeft, rec.MoodDelta, rec.HarvestTick, rec.CreatedAt)
+		return err
+	})
+	return rec, err
+}
+
+// ListFarmFood returns active P2P farmer food stalls (units_left > 0) sorted cheapest first.
+func (s *Store) ListFarmFood(ctx context.Context) ([]FarmFoodListing, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT f.id, f.farmer_id, COALESCE(c.handle, f.farmer_id), f.parcel_id, COALESCE(lp.name, f.parcel_id),
+		       f.food_name, f.unit_price, f.units_left, f.mood_delta, f.harvest_tick, f.created_at
+		FROM farm_food_listings f
+		LEFT JOIN citizens c ON c.id = f.farmer_id
+		LEFT JOIN land_parcels lp ON lp.id = f.parcel_id
+		WHERE f.units_left > 0
+		ORDER BY f.unit_price ASC, f.harvest_tick DESC LIMIT 40`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FarmFoodListing
+	for rows.Next() {
+		var f FarmFoodListing
+		if err := rows.Scan(&f.ID, &f.FarmerID, &f.FarmerHandle, &f.ParcelID, &f.ParcelName, &f.FoodName, &f.UnitPrice, &f.UnitsLeft, &f.MoodDelta, &f.HarvestTick, &f.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// BuyFarmFoodUnit atomically consumes 1 unit from a P2P farmer stall and logs the meal for the buyer!
+func (s *Store) BuyFarmFoodUnit(ctx context.Context, listingID, buyerID, companionID string, tick int64) (FarmFoodListing, error) {
+	var rec FarmFoodListing
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `
+			SELECT id, farmer_id, parcel_id, food_name, unit_price, units_left, mood_delta, harvest_tick, created_at
+			FROM farm_food_listings WHERE id = ?`, listingID).Scan(
+			&rec.ID, &rec.FarmerID, &rec.ParcelID, &rec.FoodName, &rec.UnitPrice, &rec.UnitsLeft, &rec.MoodDelta, &rec.HarvestTick, &rec.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if rec.UnitsLeft <= 0 {
+			return fmt.Errorf("%w: farm stall %s is sold out", ErrInvalidInput, listingID)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE farm_food_listings SET units_left = units_left - 1 WHERE id = ?`, listingID); err != nil {
+			return err
+		}
+		rec.UnitsLeft--
+		return nil
+	})
+	if err != nil {
+		return rec, err
+	}
+	_, _ = s.RecordMeal(ctx, buyerID, "farm_fresh", rec.FoodName, rec.UnitPrice, companionID, rec.MoodDelta, "Bought fresh from farmer "+rec.FarmerID, tick)
+	if rec.FarmerID != buyerID {
+		_ = s.BoostFriendship(ctx, buyerID, rec.FarmerID, "Bought fresh harvest: "+rec.FoodName, 3.0, tick)
+	}
+	return rec, nil
+}

@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/models"
 	_ "modernc.org/sqlite"
 )
 
@@ -26,7 +26,7 @@ func main() {
 		if err := exportRubricAndPool(*rubricOut); err != nil {
 			log.Fatalf("export rubric: %v", err)
 		}
-		fmt.Printf("Exported canonical Stat Rubric (7 stats x 11 tiers) + 54-thinker Gene Pool (36 Lux + 18 Nox) -> %s\n", *rubricOut)
+		fmt.Printf("Exported canonical Stat Rubric (7 stats x 11 tiers) + 66-archetype Gene Pool (36 Philosophers + 12 Everyday + 18 Antagonists) -> %s\n", *rubricOut)
 	}
 
 	if *dbPath == "" {
@@ -67,7 +67,7 @@ func main() {
 	}
 	defer stmt.Close()
 
-	newPhilosophers := genome.LuxGenePool[18:] // 18 new philosophers & moral thinkers!
+	newPhilosophers := genome.PhilosopherPool[18:] // 18 new philosophers & moral thinkers!
 	updated := 0
 	for idx, r := range all {
 		var g models.Genome
@@ -75,17 +75,17 @@ func main() {
 			log.Fatalf("unmarshal genome for %s: %v", r.id, err)
 		}
 		if g.Pool == "" {
-			g.Pool = "lux"
+			g.Pool = "philosopher"
 		}
 		crng := rand.New(rand.NewPCG(g.Seed^0xBEEF1337, uint64(idx+1)*0x9E3779B97F4A7C15))
 		if g.Gender == "" {
 			g.Gender = genome.PickGender(crng)
 		}
 
-		// Keep Founding 10 (idx < 10) exact lineages; for Lux citizens 11..250, deterministically weave in
+		// Keep Founding 10 (idx < 10) exact lineages; for citizens 11..250, deterministically weave in
 		// one of our 18 new philosophers & moral thinkers on ~60% of citizens (if not already present)
-		// so the expanded 36-thinker Lux philosophical pool is richly represented across the republic!
-		if g.Pool == "lux" && idx >= 10 && len(g.Lineage) < 3 && crng.Float64() < 0.65 {
+		// so the expanded 36-thinker philosophical pool is richly represented across the republic!
+		if g.Pool == "philosopher" && idx >= 10 && len(g.Lineage) < 3 && crng.Float64() < 0.65 {
 			pick := newPhilosophers[(idx+int(crng.IntN(len(newPhilosophers))))%len(newPhilosophers)]
 			already := false
 			for _, lw := range g.Lineage {
@@ -119,7 +119,7 @@ func main() {
 			}
 		}
 		if len(ordered) == 0 {
-			ordered = append(ordered, genome.LuxGenePool[0], genome.LuxGenePool[1])
+			ordered = append(ordered, genome.PhilosopherPool[0], genome.PhilosopherPool[1])
 		}
 
 		stats, statMath, bf, disc, mbti, breakdown := genome.ComputePsychometricsAndStats(ordered, g.Lineage, r.race, crng)
@@ -217,9 +217,9 @@ func exportRubricAndPool(outPath string) error {
 		"mbti_labels": genome.MBTILabels,
 		"elixirs":    elixirs,
 		"gene_pools": map[string]any{
-			"lux":    pack(genome.LuxGenePool),
-			"normie": pack(genome.NormieGenePool),
-			"nox":    pack(genome.NoxGenePool),
+			"philosophers": pack(genome.PhilosopherPool),
+			"normie": pack(genome.EverydayPool),
+			"antagonists":  pack(genome.AntagonistPool),
 		},
 	}
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {

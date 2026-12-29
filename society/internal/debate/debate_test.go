@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lux-society/society/internal/debate"
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/debate"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func setupDebateEnv(t *testing.T, n int) (*store.Store, *debate.Engine, []models.Citizen) {
@@ -20,7 +20,7 @@ func setupDebateEnv(t *testing.T, n int) (*store.Store, *debate.Engine, []models
 	t.Cleanup(func() { _ = st.Close() })
 	eng := debate.NewEngine(st)
 	ctx := context.Background()
-	raw := genome.GenerateLuxCitizens(genome.GenerateOptions{Seed: 42, Count: n})
+	raw := genome.GenerateCitizens(genome.GenerateOptions{Seed: 42, Count: n})
 	citizens := make([]models.Citizen, 0, n)
 	for _, c := range raw {
 		created, err := st.CreateCitizen(ctx, c)
@@ -66,7 +66,7 @@ func TestFullCivilDisagreementLifecycleAndHardenedInvariants(t *testing.T) {
 		BillType:         models.BillTypeCodeChange,
 		EstimatedCredits: 120,
 		FundingSource:    models.FundingTreasury,
-		FundingDetail:    "120 credits from Lux Treasury infrastructure reserve",
+		FundingDetail:    "120 credits from Treasury infrastructure reserve",
 		DepositCredits:   30,
 		DebateTicks:      4,
 	}, 1)

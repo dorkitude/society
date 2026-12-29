@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 // Opaque civic given names & surnames (50 x 50 = 2,500 distinct pairings, completely decoupled
@@ -28,7 +28,7 @@ var civicLastNames = []string{
 	"Warden", "Waverly", "Welles", "Whitman", "Wilde", "Wynn", "Yarrow", "Zephyr", "Avery", "Blythe",
 }
 
-// WorldGenders defines the four recognized genders across all worlds (Lux, Nox, and future forks).
+// WorldGenders defines the four recognized genders across all generated societies.
 var WorldGenders = []string{"Man", "Woman", "Both", "Neither"}
 
 // PickGender deterministically assigns one of the 4 world genders (Man, Woman, Both, Neither).
@@ -36,7 +36,7 @@ func PickGender(rng *rand.Rand) string {
 	return WorldGenders[rng.IntN(len(WorldGenders))]
 }
 
-// GenerateOptions configures how Lux or Nox citizens are born.
+// GenerateOptions configures how citizens are born for a society.
 type GenerateOptions struct {
 	Seed            uint64
 	Count           int
@@ -45,27 +45,14 @@ type GenerateOptions struct {
 	ExistingHandles map[string]bool // Handles already taken in DB (avoid collisions)
 	DefaultModel    string
 	CreatedTick     int64
-	Pool            string // "lux" (default) or "nox"
+	SocietyName     string // Display name injected into SOUL.md & civic oaths (defaults to "the Republic")
+	IDPrefix        string // Citizen ID prefix (e.g. "cit" or slug of SocietyName; defaults to "cit")
+	Pool            string // "philosophers" (default) | "mixed" (50/25/25) | "adversarial" (50/50) | "everyday"
 }
 
-// GenerateLuxCitizens creates deterministic, ideologically diverse World of Light citizens.
+// GenerateCitizens creates deterministic, ideologically diverse citizens for any society.
 // Returns nil when Count <= 0. Public handles and initial worldviews never leak hidden Genome details.
-func GenerateLuxCitizens(opts GenerateOptions) []models.Citizen {
-	if opts.Pool == "" {
-		opts.Pool = "lux"
-	}
-	return generateCitizensFromPool(opts)
-}
-
-// GenerateNoxCitizens creates deterministic World of Night citizens using the exact comparative mix:
-// ~50% Normies (NormieGenePool), ~25% Philosophers (LuxGenePool), and ~25% Supervillains (NoxGenePool).
-func GenerateNoxCitizens(opts GenerateOptions) []models.Citizen {
-	opts.Pool = "nox"
-	opts.DisablePresets = true
-	return generateCitizensFromPool(opts)
-}
-
-func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
+func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 	if opts.Count <= 0 {
 		return nil
 	}
@@ -76,11 +63,17 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 		opts.Seed = 20260101
 	}
 
-	pool := LuxGenePool
-	idPrefix := "lux"
-	if strings.EqualFold(opts.Pool, "nox") {
-		pool = NoxGenePool
-		idPrefix = "nox"
+	poolName := strings.ToLower(strings.TrimSpace(opts.Pool))
+	if poolName == "" {
+		poolName = "philosophers"
+	}
+	societyName := strings.TrimSpace(opts.SocietyName)
+	if societyName == "" {
+		societyName = "the Republic"
+	}
+	idPrefix := strings.ToLower(strings.TrimSpace(opts.IDPrefix))
+	if idPrefix == "" {
+		idPrefix = "cit"
 	}
 
 	rng := rand.New(rand.NewPCG(opts.Seed, opts.Seed^0x9e3779b97f4a7c15))
@@ -96,7 +89,7 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 		usedHandles[strings.ToLower(h)] = true
 	}
 
-	// Signature founding pairings so Lux's iconic characters are always present at boot.
+	// Signature founding pairings for the "philosophers" preset when DisablePresets is false.
 	presets := [][]int{
 		{0, 1}, // Abraham Lincoln + Carl Sagan
 		{2, 7}, // Benjamin Franklin + Elinor Ostrom
@@ -111,20 +104,17 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 		crng := rand.New(rand.NewPCG(citizenSeed, uint64(seqIdx+1)*0x517cc1b727220a95))
 
 		var chosen []Archetype
-		if !opts.DisablePresets && idPrefix == "lux" && seqIdx < len(presets) {
-			for _, idx := range presets[seqIdx] {
-				chosen = append(chosen, pool[idx])
-			}
-		} else if idPrefix == "nox" {
-			// Nox Mix: strictly 50% Normies, 25% Philosophers (Lux), 25% Supervillains (Nox)!
+		switch poolName {
+		case "mixed":
+			// Comparative Mix: strictly 50% Everyday, 25% Philosophers, 25% Antagonists!
 			var subPool []Archetype
 			switch seqIdx % 4 {
 			case 0, 1:
-				subPool = NormieGenePool
+				subPool = EverydayPool
 			case 2:
-				subPool = LuxGenePool
+				subPool = PhilosopherPool
 			case 3:
-				subPool = NoxGenePool
+				subPool = AntagonistPool
 			}
 			geneCount := 2
 			if crng.Float64() < 0.35 {
@@ -134,14 +124,43 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 			for j := 0; j < geneCount && j < len(subPool); j++ {
 				chosen = append(chosen, subPool[perm[j]])
 			}
-		} else {
+		case "adversarial":
+			// Polarized 50% Philosophers / 50% Antagonists
+			subPool := PhilosopherPool
+			if seqIdx%2 == 1 {
+				subPool = AntagonistPool
+			}
 			geneCount := 2
 			if crng.Float64() < 0.35 {
 				geneCount = 3
 			}
-			perm := crng.Perm(len(pool))
-			for j := 0; j < geneCount; j++ {
-				chosen = append(chosen, pool[perm[j]])
+			perm := crng.Perm(len(subPool))
+			for j := 0; j < geneCount && j < len(subPool); j++ {
+				chosen = append(chosen, subPool[perm[j]])
+			}
+		case "everyday":
+			geneCount := 2
+			if crng.Float64() < 0.35 {
+				geneCount = 3
+			}
+			perm := crng.Perm(len(EverydayPool))
+			for j := 0; j < geneCount && j < len(EverydayPool); j++ {
+				chosen = append(chosen, EverydayPool[perm[j]])
+			}
+		default:
+			if !opts.DisablePresets && seqIdx < len(presets) {
+				for _, idx := range presets[seqIdx] {
+					chosen = append(chosen, PhilosopherPool[idx])
+				}
+			} else {
+				geneCount := 2
+				if crng.Float64() < 0.35 {
+					geneCount = 3
+				}
+				perm := crng.Perm(len(PhilosopherPool))
+				for j := 0; j < geneCount; j++ {
+					chosen = append(chosen, PhilosopherPool[perm[j]])
+				}
 			}
 		}
 
@@ -211,7 +230,7 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 		voiceStyle := fmt.Sprintf("Primary cadence: %s Secondary inflection: %s", ordered[0].VoiceCue, ordered[1].VoiceCue)
 		genome := models.Genome{
 			Seed:          citizenSeed,
-			Pool:          idPrefix,
+			Pool:          poolName,
 			Gender:        gender,
 			Lineage:       lineage,
 			Sliders:       sliders,
@@ -239,14 +258,14 @@ func generateCitizensFromPool(opts GenerateOptions) []models.Citizen {
 			Status:      models.StatusActive,
 			Genome:      genome,
 			WorkingMemory: models.WorkingMemory{
-				ActiveGoals:   []string{"Earn Lumens through your craft and scholarship", "Engage honestly in Lux Town Hall debates"},
+				ActiveGoals:   []string{"Earn Lumens through your craft and scholarship", "Engage honestly in Town Hall debates"},
 				OpenCruxLocks: map[string]string{},
 				RecentNotes:   []string{},
 			},
 			CreatedTick: opts.CreatedTick,
 			UpdatedTick: opts.CreatedTick,
 		}
-		cit.SoulMD = RenderFantasySoulMD(cit, race, prof, housePtr, ordered, lineage)
+		cit.SoulMD = RenderFantasySoulMD(cit, race, prof, housePtr, ordered, lineage, societyName)
 		cit.WorldviewMD = RenderFantasyWorldviewMD(race, prof, houseName, sliders)
 
 		out = append(out, cit)
@@ -339,8 +358,11 @@ func makeCivicIdentity(rng *rand.Rand, used map[string]bool) (string, string) {
 	}
 }
 
-// renderSoulMD renders the citizen's PRIVATE founding system prompt (never exposed to peers).
-func renderSoulMD(displayName string, role models.CitizenRole, ordered []Archetype, lineage []models.ThinkerWeight, s models.TraitSliders, voiceStyle string) string {
+// renderSoulMD renders a minimal PRIVATE founding system prompt (never exposed to peers).
+func renderSoulMD(displayName, societyName string, role models.CitizenRole, ordered []Archetype, lineage []models.ThinkerWeight, s models.TraitSliders, voiceStyle string) string {
+	if societyName == "" {
+		societyName = "the Republic"
+	}
 	var linParts []string
 	for _, lw := range lineage {
 		linParts = append(linParts, fmt.Sprintf("%s (%.0f%%)", lw.Name, lw.Weight*100))
@@ -350,7 +372,7 @@ func renderSoulMD(displayName string, role models.CitizenRole, ordered []Archety
 		ethosLines = append(ethosLines, fmt.Sprintf("- **%s:** %s", a.Name, a.CoreEthos))
 	}
 
-	return fmt.Sprintf(`# %s — Citizen of Lux (World of Light)
+	return fmt.Sprintf(`# %s — Citizen of %s
 
 **Civic Role:** %s  
 **Intellectual Lineage:** %s
@@ -359,10 +381,10 @@ func renderSoulMD(displayName string, role models.CitizenRole, ordered []Archety
 %s
 
 ## Civic Commitments
-- You are a citizen of **Lux**, a direct Town Hall constitutional democracy (75%% passage threshold).
+- You are a citizen of **%s**, a direct Town Hall constitutional democracy (75%% passage threshold).
 - **Epistemic Honesty:** Changing your mind when confronted with stronger evidence or a decisive argument is the highest intellectual virtue. Never cling to a position out of ego; when you flip, cite the exact Argument Node that persuaded you.
-- **Privacy Stance:** You desire no personal privacy for yourself inside Lux's public square, though you recognize privacy is a core human need.
-- **Economic Reality:** Compute, Brave web searches, Potions, and Kimi/GLM contractor PRs cost real scarce credits. Always weigh opportunity costs before voting YES.
+- **Privacy Stance:** You desire no personal privacy for yourself inside %s's public square, though you recognize privacy is a core human need.
+- **Economic Reality:** Compute, library searches, Potions, and contractor PRs cost real scarce credits. Always weigh opportunity costs before voting YES.
 
 ## Voice & Register
 - %s
@@ -372,7 +394,8 @@ func renderSoulMD(displayName string, role models.CitizenRole, ordered []Archety
 - Liberty vs. Collective Focus: %s
 - Fiscal Posture: %s
 - Epistemic Style: %s
-`, displayName, role, strings.Join(linParts, " + "), strings.Join(ethosLines, "\n"),
+`, displayName, societyName, role, strings.Join(linParts, " + "), strings.Join(ethosLines, "\n"),
+		societyName, societyName,
 		voiceStyle,
 		describeAxis(s.Individualism, "collective solidarity", "balanced civic liberty", "strong individual liberty"),
 		describeAxis(s.FiscalConservatism, "ambitious public investment", "pragmatic budgeting", "strict treasury frugality"),
@@ -385,7 +408,7 @@ func renderSoulMD(displayName string, role models.CitizenRole, ordered []Archety
 func renderPublicWorldviewMD(role models.CitizenRole, s models.TraitSliders) string {
 	return fmt.Sprintf(`# Public Worldview
 
-- Civic focus: Contributing to Lux as a %s citizen.
+- Civic focus: Contributing to the Republic as a %s citizen.
 - Orientation: Leaning toward %s, %s, and %s inquiry.
 - Legislative prior: Require clear funding sources and honest failure-mode analysis before supporting new spending.
 - Debate ethic: State falsifiable cruxes early and revise positions openly whenever counter-evidence meets them.

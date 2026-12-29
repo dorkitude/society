@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/config"
 )
 
 func TestConfigSecretsNotPersistedAndSafeBudgetMath(t *testing.T) {
 	dir := t.TempDir()
-	cfg := config.DefaultLux(dir)
+	cfg := config.DefaultConfig(dir, "TestSociety")
 	cfg.FireworksAPIKey = "fw-secret-123"
 	cfg.BraveAPIKey = "brave-secret-456"
 	cfg.GenesisToken = "god-secret-789"
@@ -31,17 +31,17 @@ func TestConfigSecretsNotPersistedAndSafeBudgetMath(t *testing.T) {
 		}
 	}
 
-	// Partial JSON config inherits DefaultLux defaults (never zeroing monthly budget accidentally).
+	// Partial JSON config inherits DefaultConfig defaults (never zeroing monthly budget accidentally).
 	partialPath := filepath.Join(dir, "partial.json")
-	if err := os.WriteFile(partialPath, []byte(`{"society_name":"LuxTest"}`), 0o600); err != nil {
+	if err := os.WriteFile(partialPath, []byte(`{"society_name":"CivicTest"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := config.Load(partialPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.MonthlyBudgetUSD != 200.0 || loaded.TicksPerDay != 4 {
-		t.Fatalf("expected DefaultLux defaults preserved on partial load, got %+v", loaded)
+	if loaded.MonthlyBudgetUSD != 100.0 || loaded.TicksPerDay != 4 {
+		t.Fatalf("expected DefaultConfig defaults preserved on partial load, got %+v", loaded)
 	}
 
 	// NaN / Inf / <=0 budget safely returns 0 micro-USD.

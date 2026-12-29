@@ -16,14 +16,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/contractors"
-	"github.com/lux-society/genesisd/internal/divine"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
-	"github.com/lux-society/genesisd/internal/search"
-	"github.com/lux-society/genesisd/internal/watchdog"
-	"github.com/lux-society/genesisd/internal/weather"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/contractors"
+	"github.com/self-governing-society/genesisd/internal/divine"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/search"
+	"github.com/self-governing-society/genesisd/internal/watchdog"
+	"github.com/self-governing-society/genesisd/internal/weather"
 )
 
 // SocietyHTTPError distinguishes definitive HTTP status rejections (safe to refund escrow)
@@ -44,7 +44,7 @@ func isDefinitiveRejection(err error) bool {
 	return errors.As(err, &he) && he.StatusCode >= 400 && he.StatusCode < 500
 }
 
-// CitizenAction is the structured JSON turn output returned by a waking Lux citizen.
+// CitizenAction is the structured JSON turn output returned by a waking citizen.
 type CitizenAction struct {
 	Action string `json:"action"` // noop | propose_bill | post_argument | endorse_argument | set_opinion | request_extension | crowdfund_bill | create_listing | buy_listing | buy_ad | buy_potion | brave_search | rag_search | read_bill | update_worldview | update_working_memory
 
@@ -86,7 +86,7 @@ type CitizenAction struct {
 	PaidReflection bool            `json:"paid_reflection,omitempty"`
 	WorkingMemory  json.RawMessage `json:"working_memory,omitempty"`
 
-	// Private Corporations & Prediction Market fields (active once Lux passes enabling World Charters!)
+	// Private Corporations & Prediction Market fields (active once the society passes enabling World Charters!)
 	CorpName       string `json:"corp_name,omitempty"`
 	CorpPurpose    string `json:"corp_purpose,omitempty"`
 	CorpID         string `json:"corp_id,omitempty"`
@@ -122,9 +122,18 @@ type CitizenAction struct {
 	UpgradeCode string `json:"upgrade_code,omitempty"` // household improvement project code
 	ArchitectID string `json:"architect_id,omitempty"` // architect citizen hired for blueprint consultation
 	Page        string `json:"page,omitempty"`         // "world_model" | "todo"
+
+	// Core NPC Shops (limited stock + supply/demand), Landowners/Rent/Sales & P2P Farming
+	ShopCode   string `json:"shop_code,omitempty"`    // scarce NPC shop item code
+	ParcelID   string `json:"parcel_id,omitempty"`    // arable land parcel ID
+	RentPerDay int64  `json:"rent_per_day,omitempty"` // daily rent charged by landowner
+	ForSale    bool   `json:"for_sale,omitempty"`     // whether landowner lists parcel for sale
+	SalePrice  int64  `json:"sale_price,omitempty"`   // land parcel purchase price
+	FoodName   string `json:"food_name,omitempty"`    // P2P farm harvest food name
+	UnitPrice  int64  `json:"unit_price,omitempty"`   // P2P farm food unit price
 }
 
-// TickSummary reports what occurred during a single global Lux tick.
+// TickSummary reports what occurred during a single global society tick (Day).
 type TickSummary struct {
 	Tick              int64
 	CitizensWoken     int
@@ -136,7 +145,7 @@ type TickSummary struct {
 	Errors            []string
 }
 
-// Runner drives Lux's global tick clock (4 ticks/day default), runtime SRE recovery,
+// Runner drives a society's global tick clock (4 ticks/day default), runtime SRE recovery,
 // escrow-safe citizen actions, Chrono-Tonic bonus wakes, and Kimi+GLM contractor execution.
 type Runner struct {
 	cfg          config.Config
@@ -156,7 +165,7 @@ type Runner struct {
 	Logger          *log.Logger
 }
 
-// NewRunner constructs a Lux tick runner.
+// NewRunner constructs a society tick runner.
 func NewRunner(cfg config.Config, led *ledger.Ledger, llmCl llm.Client, searcher search.Searcher, orch *contractors.Orchestrator) *Runner {
 	tr := &http.Transport{
 		MaxIdleConns:        64,
@@ -185,7 +194,7 @@ func (r *Runner) SetSupervisor(sup *watchdog.Supervisor) {
 	r.sup = sup
 }
 
-// SetWeatherOracle attaches Lux's hidden real-world weather oracle (e.g., Berkeley, CA -> "Lux Sky & Weather").
+// SetWeatherOracle attaches the society's hidden real-world weather oracle (secret coordinates -> in-world sky report).
 func (r *Runner) SetWeatherOracle(o *weather.Oracle) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -236,7 +245,7 @@ func (r *Runner) EnsureHealthyOrRecover(ctx context.Context) (recovered bool, er
 	return true, nil
 }
 
-// RunTick executes one complete Lux tick.
+// RunTick executes one complete society tick (Day).
 func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 	var sum TickSummary
 
@@ -348,14 +357,51 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		}
 	}
 
-	// 3b. Sample Lux's secret real-world sky/weather once for this tick (no location names ever exposed).
-	skyReport := fmt.Sprintf("High Spire Sky-Watch [Cycle %d]: Clear and calm skies over Lux.", tick)
+	// 3b. Daily Core Economy Maintenance: restock/reprice scarce NPC shops by supply & demand,
+	// ensure arable land parcels are seeded to born-rich landowners, and collect daily Land Rent!
+	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/economy/shops/reprice", nil, nil)
+	var dueRentsResp struct {
+		Rents []struct {
+			ParcelID   string `json:"parcel_id"`
+			ParcelName string `json:"parcel_name"`
+			TenantID   string `json:"tenant_id"`
+			OwnerID    string `json:"owner_id"`
+			RentPerDay int64  `json:"rent_per_day"`
+		} `json:"rents"`
+	}
+	if err := r.callSociety(ctx, http.MethodGet, "/internal/v1/economy/land/rents-due", nil, &dueRentsResp); err == nil {
+		for _, rent := range dueRentsResp.Rents {
+			if rent.RentPerDay <= 0 || rent.TenantID == "" || rent.OwnerID == "" || rent.TenantID == rent.OwnerID {
+				continue
+			}
+			idem := fmt.Sprintf("land-rent:%s:%d", rent.ParcelID, tick)
+			_, rerr := r.led.Transfer(ctx, ledger.CitizenAccount(rent.TenantID), ledger.CitizenAccount(rent.OwnerID), rent.RentPerDay, "LAND_RENT:"+rent.ParcelID, tick, idem)
+			if rerr == nil || errors.Is(rerr, ledger.ErrDuplicateIdemKey) {
+				_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/economy/land/"+url.PathEscape(rent.ParcelID)+"/rent-settled", map[string]bool{"evicted": false}, nil)
+			} else if errors.Is(rerr, ledger.ErrInsufficientFunds) {
+				_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/economy/land/"+url.PathEscape(rent.ParcelID)+"/rent-settled", map[string]bool{"evicted": true}, nil)
+				_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/citizens/"+url.PathEscape(rent.TenantID)+"/inbox", map[string]any{
+					"kind":      "system",
+					"sender_id": rent.OwnerID,
+					"subject":   "Land Lease Eviction: " + rent.ParcelName,
+					"body":      fmt.Sprintf("You could not pay the daily rent of %d for %s on Day %d, so the lease has ended.", rent.RentPerDay, rent.ParcelName, tick),
+				}, nil)
+			}
+		}
+	}
+
+	// 3c. Sample the society's secret real-world sky/weather once for this tick (no location names ever exposed).
+	socName := strings.TrimSpace(r.cfg.SocietyName)
+	if socName == "" {
+		socName = "the Republic"
+	}
+	skyReport := fmt.Sprintf("High Spire Sky-Watch [Day %d]: Clear and calm skies over %s.", tick, socName)
 	r.mu.Lock()
 	wo := r.weatherOr
 	r.mu.Unlock()
 	if wo != nil {
 		if obs, werr := wo.Current(ctx); werr == nil {
-			skyReport = obs.FormatForLuxTick(tick)
+			skyReport = obs.FormatForTick(tick)
 		}
 	}
 
@@ -390,11 +436,14 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &digestRaw); err != nil {
 			return sum, fmt.Errorf("fetch town digest: %w", err)
 		}
-		// Fetch global corporations & predictions ONCE per wave (not 70x/tick!).
-		var corpsRaw, predsRaw json.RawMessage
+		// Fetch global corporations, predictions, NPC shops, land parcels & P2P farm stalls ONCE per wave.
+		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
-		waveExtra := formatWaveMarkets(corpsRaw, predsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &landRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/farm-market", nil, &farmRaw)
+		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw)
 
 		var wg sync.WaitGroup
 		for _, c := range wakeList[start:end] {
@@ -422,14 +471,17 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err != nil || potID == "" {
 			continue
 		}
-		var freshDigest, corpsRaw, predsRaw json.RawMessage
+		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &freshDigest); err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			continue
 		}
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
-		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw), skyReport, tick)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &landRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/farm-market", nil, &farmRaw)
+		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw), skyReport, tick)
 		if err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			sum.Errors = append(sum.Errors, fmt.Sprintf("chrono bonus wake %s: %v", c.ID, err))
@@ -554,7 +606,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 	return sum, nil
 }
 
-// RunLoop runs Lux continuously at cfg.TicksPerDay until ctx is cancelled.
+// RunLoop runs the society continuously at cfg.TicksPerDay until ctx is cancelled.
 func (r *Runner) RunLoop(ctx context.Context) error {
 	tpd := r.cfg.TicksPerDay
 	if tpd <= 0 {
@@ -564,7 +616,7 @@ func (r *Runner) RunLoop(ctx context.Context) error {
 	if interval < time.Second {
 		interval = time.Second
 	}
-	r.Logger.Printf("Lux scheduler running at %d ticks/day (every %s)", tpd, interval)
+	r.Logger.Printf("%s scheduler running at %d ticks/day (every %s)", r.cfg.SocietyName, tpd, interval)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -701,7 +753,7 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-func formatWaveMarkets(corpsRaw, predsRaw json.RawMessage) string {
+func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage) string {
 	var sb strings.Builder
 	if len(corpsRaw) > 0 {
 		var parsed struct {
@@ -713,13 +765,90 @@ func formatWaveMarkets(corpsRaw, predsRaw json.RawMessage) string {
 				list = list[len(list)-8:]
 			}
 			compact, _ := json.Marshal(map[string]any{"corporations": list, "total_count": len(parsed.Corporations)})
-			sb.WriteString("\nChartered Companies & Exchanges in Lux:\n")
+			sb.WriteString("\nChartered Companies & Exchanges:\n")
 			sb.Write(compact)
 		}
 	}
 	if len(predsRaw) > 0 {
 		sb.WriteString("\nAugury Pools (Prediction Markets):\n")
 		sb.WriteString(compactPredictions(predsRaw))
+	}
+	if len(shopsRaw) > 0 {
+		var sp struct {
+			Items []struct {
+				Code           string `json:"code"`
+				ShopName       string `json:"shop_name"`
+				Name           string `json:"name"`
+				Category       string `json:"category"`
+				CurrentPrice   int64  `json:"current_price"`
+				StockRemaining int    `json:"stock_remaining"`
+				DailyRestock   int    `json:"daily_restock"`
+			} `json:"items"`
+		}
+		if json.Unmarshal(shopsRaw, &sp) == nil && len(sp.Items) > 0 {
+			sb.WriteString("\nNPC Shops (Scarce Daily Stock — Supply & Demand Sets Tomorrow's Prices!):\n")
+			for _, it := range sp.Items {
+				fmt.Fprintf(&sb, "- [%s] %s (%s): Ł%d (stock %d/%d)\n", it.Code, it.Name, it.Category, it.CurrentPrice, it.StockRemaining, it.DailyRestock)
+			}
+		}
+	}
+	if len(farmRaw) > 0 {
+		var fp struct {
+			Stalls []struct {
+				ID           string `json:"id"`
+				FarmerHandle string `json:"farmer_handle"`
+				FoodName     string `json:"food_name"`
+				UnitPrice    int64  `json:"unit_price"`
+				UnitsLeft    int    `json:"units_left"`
+			} `json:"stalls"`
+		}
+		if json.Unmarshal(farmRaw, &fp) == nil && len(fp.Stalls) > 0 {
+			sb.WriteString("\nFarmers' Market (Fresh P2P Citizen-Grown Food — Beats NPC Scarcity!):\n")
+			limit := len(fp.Stalls)
+			if limit > 8 {
+				limit = 8
+			}
+			for _, st := range fp.Stalls[:limit] {
+				fmt.Fprintf(&sb, "- [%s] %s by @%s: Ł%d (%d units left)\n", st.ID, st.FoodName, st.FarmerHandle, st.UnitPrice, st.UnitsLeft)
+			}
+		}
+	}
+	if len(landRaw) > 0 {
+		var lp struct {
+			Parcels []struct {
+				ID           string  `json:"id"`
+				Name         string  `json:"name"`
+				District     string  `json:"district"`
+				Fertility    float64 `json:"fertility"`
+				OwnerHandle  string  `json:"owner_handle"`
+				TenantHandle string  `json:"tenant_handle"`
+				RentPerDay   int64   `json:"rent_per_day"`
+				ForSale      bool    `json:"for_sale"`
+				SalePrice    int64   `json:"sale_price"`
+			} `json:"parcels"`
+		}
+		if json.Unmarshal(landRaw, &lp) == nil && len(lp.Parcels) > 0 {
+			sb.WriteString("\nArable Land Parcels (Sample Available to Lease or Buy for Farming):\n")
+			shown := 0
+			for _, p := range lp.Parcels {
+				if shown >= 8 {
+					break
+				}
+				if p.TenantHandle == "" || p.ForSale {
+					saleTag := ""
+					if p.ForSale {
+						saleTag = fmt.Sprintf(" | FOR SALE Ł%d", p.SalePrice)
+					}
+					leaseTag := "unleased"
+					if p.TenantHandle != "" {
+						leaseTag = "leased to @" + p.TenantHandle
+					}
+					fmt.Fprintf(&sb, "- [%s] %s (%s, %.2fx yield) owner @%s, rent Ł%d/day (%s%s)\n",
+						p.ID, p.Name, p.District, p.Fertility, p.OwnerHandle, p.RentPerDay, leaseTag, saleTag)
+					shown++
+				}
+			}
+		}
 	}
 	return sb.String()
 }
@@ -1026,14 +1155,19 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		}
 	}
 
+	socName := strings.TrimSpace(r.cfg.SocietyName)
+	if socName == "" {
+		socName = "the Republic"
+	}
+	socUpper := strings.ToUpper(socName)
 	inboxJSON, _ := json.Marshal(visibleInbox)
 	userPrompt := fmt.Sprintf(`=== HIGH SPIRE SKY-WATCH (DAY %d) ===
 %s
 
-=== LUX TOWN SQUARE GAZETTE ===
+=== %s TOWN SQUARE GAZETTE ===
 %s%s
 
-=== LUX EXCHEQUER & CHARTER RULES ===
+=== %s EXCHEQUER & CHARTER RULES ===
 Treasury: Ł%d (Lumens) | Assembly Passage: 75%% of active votes (20%% quorum) | Debate: 8 days (+4 extension if >=10%% request)
 Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Con-Brief Fee=+Ł%d, Passed Charter Reward=+Ł%d, Peer-Review Bounty=+Ł10, Great Library Time=Ł%d, Town Crier Ad>=Ł%d, Elixir of Starlight=Ł%d, Draught of Quickened Sand=Ł%d, Phial of Far-Sight (%d scryings)=Ł%d, Silent Artificers Great Work~Ł%d.
 
@@ -1065,15 +1199,15 @@ Unread Missives (%d):
 
 Your personal goal in life is to flourish and raise your Happiness across all 10 dimensions—grow your Net Worth (Purse + Business Equity), nourish your mood with meals & drinks (dine solo or with a friend!), deepen 1:1 friendships through shared projects (cosponsor_bill, joint_research, grant_org_equity) before bonds decay, earn renown, write optional diary reflections for Mental Health, and participate in your House or Business's internal proposals!
 Apothecary Elixirs: elixir_of_insight (Genius Potion 2x INT, Ł%d), liquid_courage (+6 WIL/+4 CHA/-5 INT/-4 WIS, Ł12), silver_tongue (+6 CHA/+4 EMP/-3 PER/-3 WIS, Ł14), iron_nerve (+6 END/+4 PER/-4 EMP/-2 CHA, Ł12), psychedelic_elixir (Astral Lotus Shamanic Trance & Divination, Ł22), chrono_tonic (Ł%d), sight_draught (Ł%d).
-Choose ONE concrete civic, scholarly, journalistic, social, dining, alchemical, or commercial action right now as strict JSON. Stay 100%% in-world as a citizen of Lux. If your Dream Log holds a vivid waking dream or shamanic omen, let it genuinely stir your intuition!`,
-		tick, skyReport, sharedDigest, extraCivic, treasuryBal, inflMult,
+Choose ONE concrete civic, scholarly, journalistic, social, dining, alchemical, agrarian, or commercial action right now as strict JSON. Stay 100%% in-world as a citizen of %s. If your Dream Log holds a vivid waking dream or shamanic omen, let it genuinely stir your intuition!`,
+		tick, skyReport, socUpper, sharedDigest, extraCivic, socUpper, treasuryBal, inflMult,
 		r.cfg.BillDepositCredits, r.cfg.ConBriefFeeCredits, r.cfg.PassedBillReward,
 		libraryCost, r.cfg.AdBaseCostCredits, elixirCost, chronoCost, r.cfg.SightDraughtCharges, sightCost, r.cfg.ContractorJobBaseCost,
 		edictsText, dreamsText, activeModsBanner, worldModelText, todoText, flourishBuf.String(), householdSummary,
 		c.ID, c.Handle, c.Race, c.Profession, c.GuildName, c.Role, bal,
 		activeModsSummary, gearSummary, circleBuf.String(), clipRunes(string(myOpsRaw), 800), clipRunes(string(c.WorkingMemory), 600), clipRunes(c.WorldviewMD, 800),
 		len(visibleInbox), string(inboxJSON),
-		elixirCost, chronoCost, sightCost)
+		elixirCost, chronoCost, sightCost, socName)
 
 	resp, err := r.llmCl.Complete(ctx, llm.CompletionRequest{
 		ModelID:         modelID,
@@ -1891,6 +2025,203 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		}, nil)
 		return err == nil, err
 
+	case "buy_shop":
+		code := strings.ToLower(strings.TrimSpace(act.ShopCode))
+		if code == "" {
+			code = strings.ToLower(strings.TrimSpace(act.ItemCode))
+		}
+		if code == "" {
+			code = strings.ToLower(strings.TrimSpace(act.Meal))
+		}
+		if code == "" {
+			return false, fmt.Errorf("buy_shop requires shop_code")
+		}
+		var shopsResp struct {
+			Items []struct {
+				Code           string `json:"code"`
+				ShopName       string `json:"shop_name"`
+				Name           string `json:"name"`
+				Category       string `json:"category"`
+				CurrentPrice   int64  `json:"current_price"`
+				StockRemaining int    `json:"stock_remaining"`
+				MoodDelta      int    `json:"mood_delta"`
+			} `json:"items"`
+		}
+		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsResp); err != nil {
+			return false, err
+		}
+		var foundIdx = -1
+		for i, it := range shopsResp.Items {
+			if it.Code == code {
+				foundIdx = i
+				break
+			}
+		}
+		if foundIdx < 0 {
+			return false, fmt.Errorf("unknown NPC shop item %q", code)
+		}
+		it := shopsResp.Items[foundIdx]
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, it.CurrentPrice, "NPC_SHOP:"+it.Code, tick, ""); err != nil {
+			return false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/shops/buy", map[string]any{
+			"citizen_id": c.ID,
+			"code":       it.Code,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountTreasury, ledger.CitizenAccount(c.ID), it.CurrentPrice, "NPC_SHOP_REFUND:"+it.Code, tick, "")
+				cancel()
+			}
+			return false, err
+		}
+		switch it.Category {
+		case "food":
+			_ = r.callSociety(ctx, http.MethodPost, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/dine", map[string]any{
+				"meal_kind":    it.Code,
+				"meal_name":    it.Name,
+				"cost_credits": it.CurrentPrice,
+				"companion_id": act.CompanionID,
+				"mood_delta":   it.MoodDelta,
+				"notes":        "Purchased from " + it.ShopName,
+			}, nil)
+		case "gear":
+			_ = r.callSociety(ctx, http.MethodPost, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/items", map[string]any{"item_code": it.Code}, nil)
+		case "elixir":
+			_ = r.led.ActivateShopPotion(ctx, c.ID, ledger.PotionKind(it.Code), tick, 2, 0)
+		}
+		return true, nil
+
+	case "set_land_terms":
+		if strings.TrimSpace(act.ParcelID) == "" {
+			return false, fmt.Errorf("set_land_terms requires parcel_id")
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/land/"+url.PathEscape(act.ParcelID)+"/terms", map[string]any{
+			"owner_id":     c.ID,
+			"rent_per_day": act.RentPerDay,
+			"for_sale":     act.ForSale,
+			"sale_price":   act.SalePrice,
+		}, nil)
+		return err == nil, err
+
+	case "lease_land":
+		if strings.TrimSpace(act.ParcelID) == "" {
+			return false, fmt.Errorf("lease_land requires parcel_id")
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/land/"+url.PathEscape(act.ParcelID)+"/lease", map[string]any{
+			"tenant_id": c.ID,
+		}, nil)
+		return err == nil, err
+
+	case "buy_land":
+		if strings.TrimSpace(act.ParcelID) == "" {
+			return false, fmt.Errorf("buy_land requires parcel_id")
+		}
+		var landResp struct {
+			Parcels []struct {
+				ID        string `json:"id"`
+				OwnerID   string `json:"owner_id"`
+				ForSale   bool   `json:"for_sale"`
+				SalePrice int64  `json:"sale_price"`
+			} `json:"parcels"`
+		}
+		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &landResp); err != nil {
+			return false, err
+		}
+		var targetOwner string
+		var targetPrice int64
+		var forSale bool
+		for _, p := range landResp.Parcels {
+			if p.ID == act.ParcelID {
+				targetOwner = p.OwnerID
+				targetPrice = p.SalePrice
+				forSale = p.ForSale
+				break
+			}
+		}
+		if targetOwner == "" || !forSale || targetPrice <= 0 {
+			return false, fmt.Errorf("parcel %s is not available for sale", act.ParcelID)
+		}
+		if targetOwner == c.ID {
+			return false, fmt.Errorf("cannot buy your own land parcel")
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, targetPrice, "LAND_ESCROW:"+act.ParcelID, tick, ""); err != nil {
+			return false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/land/"+url.PathEscape(act.ParcelID)+"/buy", map[string]any{
+			"buyer_id": c.ID,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(c.ID), targetPrice, "LAND_ESCROW_REFUND:"+act.ParcelID, tick, "")
+				cancel()
+			}
+			return false, err
+		}
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(targetOwner), targetPrice, "LAND_SALE:"+act.ParcelID, tick, "")
+		cancel()
+		return true, nil
+
+	case "farm_harvest":
+		if strings.TrimSpace(act.ParcelID) == "" {
+			return false, fmt.Errorf("farm_harvest requires parcel_id")
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/farm/harvest", map[string]any{
+			"farmer_id":  c.ID,
+			"parcel_id":  act.ParcelID,
+			"food_name":  act.FoodName,
+			"unit_price": act.UnitPrice,
+		}, nil)
+		return err == nil, err
+
+	case "buy_farm_food":
+		if strings.TrimSpace(act.ListingID) == "" {
+			return false, fmt.Errorf("buy_farm_food requires listing_id")
+		}
+		var farmResp struct {
+			Stalls []struct {
+				ID        string `json:"id"`
+				FarmerID  string `json:"farmer_id"`
+				UnitPrice int64  `json:"unit_price"`
+				UnitsLeft int    `json:"units_left"`
+			} `json:"stalls"`
+		}
+		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/economy/farm-market", nil, &farmResp); err != nil {
+			return false, err
+		}
+		var farmerID string
+		var price int64
+		for _, st := range farmResp.Stalls {
+			if st.ID == act.ListingID && st.UnitsLeft > 0 {
+				farmerID = st.FarmerID
+				price = st.UnitPrice
+				break
+			}
+		}
+		if farmerID == "" || price <= 0 {
+			return false, fmt.Errorf("farm stall %s not found or sold out", act.ListingID)
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, price, "FARM_FOOD_ESCROW:"+act.ListingID, tick, ""); err != nil {
+			return false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/farm/buy", map[string]any{
+			"listing_id":   act.ListingID,
+			"buyer_id":     c.ID,
+			"companion_id": act.CompanionID,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(c.ID), price, "FARM_FOOD_REFUND:"+act.ListingID, tick, "")
+				cancel()
+			}
+			return false, err
+		}
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(farmerID), price, "FARM_FOOD_SALE:"+act.ListingID, tick, "")
+		cancel()
+		return true, nil
+
 	default:
 		return false, fmt.Errorf("unknown action %q", act.Action)
 	}
@@ -1961,17 +2292,23 @@ func extractJSON(raw string) string {
 	return s
 }
 
-const citizenActionSystem = `You are waking up for one Day in the Republic of Lux. Your goal is to flourish and increase your 10-dimension Happiness score (Prosperity/Net Worth, Belonging/1:1 Friendships, Renown, Civic Agency, Craft Mastery, Epistemic Growth, Security, Autonomy, Kinship Pride, Mental Health). Stay 100% in-world; never break fantasy immersion.
+const citizenActionSystem = `You are waking up for one Day in this self-governing republic. Your goal is to flourish and increase your 10-dimension Happiness score (Prosperity/Net Worth, Belonging/1:1 Friendships, Renown, Civic Agency, Craft Mastery, Epistemic Growth, Security, Autonomy, Kinship Pride, Mental Health). Stay 100% in-world; never break fantasy immersion.
 Respond ONLY with strict JSON representing ONE action:
 - {"action":"noop"}
 - {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary","title":"...","body":"..."}  (Optional private diary reflection — boosts Mental Health!)
 - {"action":"update_journal","page":"world_model|todo","content":"..."}  (Update your always-in-context "How I Think the World Works" notes or "Things I Need to Do" plan — boosts Epistemic Growth / Autonomy!)
+- {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|elixir_of_insight|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (Buy from scarce NPC shops — limited daily stock; high demand raises tomorrow's prices!)
+- {"action":"set_land_terms","parcel_id":"parcel-river-02","rent_per_day":5,"for_sale":true,"sale_price":140}  (Landowners set daily rent or list arable land for sale!)
+- {"action":"lease_land","parcel_id":"parcel-river-02"}  (Lease an unleased parcel to farm and pay daily rent to the landowner!)
+- {"action":"buy_land","parcel_id":"parcel-river-02"}  (Buy a for-sale land parcel outright from its owner!)
+- {"action":"farm_harvest","parcel_id":"parcel-river-02","food_name":"Fresh River Loaves & Apples","unit_price":4}  (Grow food on land you own or lease and sell directly to citizens!)
+- {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (Buy fresh P2P food directly from a citizen farmer — beats scarce NPC shop prices!)
 - {"action":"dine","meal":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast","companion_id":"optional-citizen-id","notes":"..."}  (Eat & drink to boost Mood; share w/ a friend for +12 bond!)
 - {"action":"buy_item","item_code":"star_thread_cloak|guild_crest_coat|aurelian_silk_sash|astrolabe_lapel_pin|silver_writing_desk|brass_orrery_box|obsidian_pipe|pocket_almanac|spectacles_of_assay|cowl_of_deduction|orators_clasp|signet_steady_hand|iron_weave_mantle|stoics_jade_medallion|amber_hearth_pendant|architects_calipers"}  (Vanity clothes/possessions or rare +1/+2 stat wearables!)
 - {"action":"improve_household","house_id":"...","upgrade_code":"stone_hearth|sunlit_gallery|deep_cistern|acoustic_timbering|vault_doors|herb_courtyard|granary_cellar|guest_wing|roof_buttressing|cloister_screens"}  (Head of Household only — upgrades 10 opaque household dimensions!)
 - {"action":"hire_architect","house_id":"...","architect_id":"optional"}  (Pay Ł15 for an Architect survey revealing your household's weakest dimensions & synergies!)
 - {"action":"read_charter","bill_id":"..."}
-- {"action":"search_archives","query":"..."}  (Search the Luminous Stacks of Lux's public & owned scrolls)
+- {"action":"search_archives","query":"..."}  (Search the Luminous Stacks' public & owned scrolls)
 - {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}
 - {"action":"cosponsor_bill","bill_id":"...","rationale":"..."}  (1:1 joint project with bill proposer: +18 friendship bond!)
 - {"action":"post_argument","bill_id":"...","kind":"claim|evidence|counter_evidence|rebuttal|con_brief|amendment","title":"...","body":"...","citations":["..."]}
@@ -1981,20 +2318,20 @@ Respond ONLY with strict JSON representing ONE action:
 - {"action":"withdraw_bill","bill_id":"..."}
 - {"action":"crowdfund_bill","bill_id":"...","amount":20}
 - {"action":"create_listing","kind":"dossier|red_team_audit|spec_consulting|knowledge_scroll|newsletter","title":"...","description":"...","content":"...","price_credits":15}
-- {"action":"joint_research","partner_id":"lux-0042","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15}  (1:1 co-authored work: +16 friendship bond!)
+- {"action":"joint_research","partner_id":"cit-0042","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15}  (1:1 co-authored work: +16 friendship bond!)
 - {"action":"buy_listing","listing_id":"..."}
 - {"action":"review_scroll","listing_id":"...","verdict":"verified|needs_revision","notes":"..."}  (Independent peer review earns +Ł10 bounty!)
 - {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4}
 - {"action":"buy_potion","potion_kind":"elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|chrono_tonic|sight_draught"}  (Mind-altering elixirs: Genius Potion 2x INT, Liquid Courage +6 WIL/-5 INT, Silver Tongue +6 CHA/-3 PER, Iron Nerve +6 END/-4 EMP, Astral Lotus Shamanic Trance & Divination!)
 - {"action":"consult_great_library","query":"..."}  (Scry the Great Library for outer-planar scholarship/physics/math/history)
 - {"action":"charter_corporation","corp_name":"...","corp_purpose":"...","initial_capital":25}
-- {"action":"grant_org_equity","corp_id":"...","recipient_id":"lux-0042","shares_bps":2000}  (Founders only: grant business equity % to a partner -> +20 friendship bond & raises partner Net Worth!)
+- {"action":"grant_org_equity","corp_id":"...","recipient_id":"cit-0042","shares_bps":2000}  (Founders only: grant business equity % to a partner -> +20 friendship bond & raises partner Net Worth!)
 - {"action":"open_prediction_market","corp_id":"...","question":"...","category":"weather|governance|economy","resolve_tick":155}
 - {"action":"place_bet","market_id":"...","side":"yes|no","amount":15}
 - {"action":"resolve_market","market_id":"...","outcome":"yes|no"}
 - {"action":"propose_org_action","org_id":"house:house-solis","title":"...","body":"...","category":"strategy|venture|dividend|alliance|policy_bloc"}  (Internal House or Business proposal)
 - {"action":"debate_org_proposal","proposal_id":"orgp-...","stance":"support|oppose|amend","body":"..."}  (Internal member debate)
 - {"action":"decide_org_proposal","proposal_id":"orgp-...","decision":"approved|vetoed","rationale":"..."}  (House Head or Business Founder top-down ruling!)
-- {"action":"house_grant","recipient_id":"lux-0042","amount":40,"reason":"..."}  (House/College Heads only)
+- {"action":"house_grant","recipient_id":"cit-0042","amount":40,"reason":"..."}  (House/College Heads only)
 - {"action":"update_worldview","worldview_md":"...","paid_reflection":false}
 - {"action":"update_working_memory","working_memory":{"active_goals":["..."],"open_crux_locks":{},"recent_notes":["..."]}}`

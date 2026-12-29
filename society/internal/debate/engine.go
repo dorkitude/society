@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/slugid"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/slugid"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 const (
@@ -46,7 +46,7 @@ var (
 	ErrForbiddenAction   = errors.New("citizen not permitted to perform this action")
 )
 
-// Engine implements Lux's Civil Disagreement protocol, Canonical Argument Graph,
+// Engine implements the society's Civil Disagreement protocol, Canonical Argument Graph,
 // Opinion State Machine, and flat-75% Direct Town Hall bill lifecycle.
 type Engine struct {
 	st *store.Store
@@ -246,7 +246,7 @@ func (e *Engine) ProposeBill(ctx context.Context, in ProposeBillInput, tick int6
 			for _, cid := range activeIDs {
 				if err := pushInboxTx(ctx, tx, cid, useTick, models.InboxDivineDecree, "GOD",
 					"DIVINE DECREE: "+bill.Title,
-					fmt.Sprintf("%s\n\nThis decree is enacted by Providence. Debate and coordinate how Lux will fund and implement it.", bill.Summary),
+					fmt.Sprintf("%s\n\nThis decree is enacted by Providence. Debate and coordinate how the society will fund and implement it.", bill.Summary),
 					string(metaJSON), now); err != nil {
 					return err
 				}
@@ -840,7 +840,7 @@ type BillResolution struct {
 	BurnDeposit    bool // True when support < 25% of max(activeVotes, quorumRequired)
 }
 
-// AdvanceTickAndBills atomically increments Lux's global tick counter and advances bill lifecycles
+// AdvanceTickAndBills atomically increments the society's global tick counter and advances bill lifecycles
 // in a single SQLite write transaction (no split-transaction drift!).
 func (e *Engine) AdvanceTickAndBills(ctx context.Context) (int64, []BillResolution, error) {
 	var nextTick int64

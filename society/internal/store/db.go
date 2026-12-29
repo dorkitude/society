@@ -153,14 +153,14 @@ func (s *Store) QueryReader(ctx context.Context, query string, args ...any) (*sq
 
 func (s *Store) migrate(ctx context.Context) error {
 	// Citizens are immutable historical records (hibernated, never hard-deleted), so
-	// foreign keys referencing citizens use RESTRICT to preserve Lux's complete civic audit log.
+	// foreign keys referencing citizens use RESTRICT to preserve the society's complete civic audit log.
 	const schema = `
 CREATE TABLE IF NOT EXISTS meta (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
 
-INSERT OR IGNORE INTO meta (key, value) VALUES ('society_name', 'Lux');
+INSERT OR IGNORE INTO meta (key, value) VALUES ('society_name', 'Society');
 INSERT OR IGNORE INTO meta (key, value) VALUES ('current_tick', '0');
 INSERT OR IGNORE INTO meta (key, value) VALUES ('constitution_version', '1');
 INSERT OR IGNORE INTO meta (key, value) VALUES ('seq_bill', '0');
@@ -459,6 +459,9 @@ CREATE INDEX IF NOT EXISTS idx_scroll_reviews_listing ON scroll_reviews(listing_
 	if err := s.initLivingSchema(ctx); err != nil {
 		return err
 	}
+	if err := s.initCoreEconomySchema(ctx); err != nil {
+		return err
+	}
 	return s.migrateCitizenFantasyColumns(ctx)
 }
 
@@ -524,7 +527,16 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return err
 }
 
-// CurrentTick returns Lux's canonical global tick counter.
+// SocietyName returns the configured display name of this society from meta.
+func (s *Store) SocietyName(ctx context.Context) string {
+	var name string
+	if err := s.reader.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'society_name'`).Scan(&name); err == nil && strings.TrimSpace(name) != "" {
+		return name
+	}
+	return "Society"
+}
+
+// CurrentTick returns the society's canonical global tick counter.
 func (s *Store) CurrentTick(ctx context.Context) (int64, error) {
 	var tick int64
 	err := s.reader.QueryRowContext(ctx, `SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'current_tick'`).Scan(&tick)

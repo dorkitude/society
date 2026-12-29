@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 func (s *Server) handleListHouses(w http.ResponseWriter, r *http.Request) {

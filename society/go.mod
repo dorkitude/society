@@ -1,4 +1,4 @@
-module github.com/lux-society/society
+module github.com/self-governing-society/society
 
 go 1.27.5
 

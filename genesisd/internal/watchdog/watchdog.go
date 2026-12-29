@@ -28,7 +28,7 @@ type CrashReport struct {
 	OccurredAt     time.Time `json:"occurred_at"`
 }
 
-// Supervisor manages Lux's mutable society Git fork: building into a staging binary outside the
+// Supervisor manages a society's mutable Git fork: building into a staging binary outside the
 // Git tree, testing with stripped secrets and strict timeouts, reaping exited children, probing
 // /healthz, and automatically rolling back to lastGoodCommit on failure.
 type Supervisor struct {
@@ -84,7 +84,7 @@ func NewSupervisor(forkDir, dbPath, listenAddr, baseURL, genesisToken string) (*
 	}, nil
 }
 
-// InitFork atomically initializes an independent mutable Git repo for Lux from templateDir.
+// InitFork atomically initializes an independent mutable Git repo for a society from templateDir.
 // Uses a staging directory + atomic rename so interrupted boots never leave a broken .git dir.
 func InitFork(templateDir, forkDir string) (string, error) {
 	if head, err := HeadCommit(forkDir); err == nil && head != "" {
@@ -101,7 +101,7 @@ func InitFork(templateDir, forkDir string) (string, error) {
 	// Clean any partial non-committed leftover at target before atomic staging.
 	_ = os.RemoveAll(absFork)
 
-	stageDir, err := os.MkdirTemp(filepath.Dir(absFork), ".lux-init-*")
+	stageDir, err := os.MkdirTemp(filepath.Dir(absFork), ".society-init-*")
 	if err != nil {
 		return "", err
 	}
@@ -116,13 +116,13 @@ func InitFork(templateDir, forkDir string) (string, error) {
 		return "", fmt.Errorf("copy society template: %w", err)
 	}
 	// If cloning a core-backed thin society fork (`society-fork-template`), resolve the local
-	// `replace github.com/lux-society/society => ../society` directive to the exact core module path
+	// `replace github.com/self-governing-society/society => ../society` directive to the exact core module path
 	// so both `data/<soc>/repo` and temporary contractor worktrees always import the shared core!
 	if absTpl, aerr := filepath.Abs(templateDir); aerr == nil {
 		goModPath := filepath.Join(stageDir, "go.mod")
-		if rawMod, rerr := os.ReadFile(goModPath); rerr == nil && strings.Contains(string(rawMod), "replace github.com/lux-society/society => ../society") {
+		if rawMod, rerr := os.ReadFile(goModPath); rerr == nil && strings.Contains(string(rawMod), "replace github.com/self-governing-society/society => ../society") {
 			coreDir := filepath.Join(filepath.Dir(absTpl), "society")
-			updatedMod := strings.ReplaceAll(string(rawMod), "replace github.com/lux-society/society => ../society", "replace github.com/lux-society/society => "+coreDir)
+			updatedMod := strings.ReplaceAll(string(rawMod), "replace github.com/self-governing-society/society => ../society", "replace github.com/self-governing-society/society => "+coreDir)
 			_ = os.WriteFile(goModPath, []byte(updatedMod), 0o644)
 		}
 	}
@@ -134,10 +134,10 @@ func InitFork(templateDir, forkDir string) (string, error) {
 
 	cmds := [][]string{
 		{"init", "-b", "main"},
-		{"config", "user.name", "Lux Genesis"},
-		{"config", "user.email", "genesis@lux.local"},
+		{"config", "user.name", "Society Genesis"},
+		{"config", "user.email", "genesis@society.local"},
 		{"add", "-A"},
-		{"commit", "-m", "Genesis commit: Lux v1 Constitution"},
+		{"commit", "-m", "Genesis commit: Founding Constitution"},
 	}
 	for _, args := range cmds {
 		if out, err := runGit(context.Background(), stageDir, args...); err != nil {
@@ -190,7 +190,7 @@ func (s *Supervisor) IsRunning() bool {
 }
 
 // sanitizedBuildEnv constructs an allowlisted env for `go test` / `go build` that strictly strips
-// FIREWORKS_API_KEY, BRAVE_API_KEY, and LUX_GENESIS_TOKEN so mutable citizen/contractor code
+// FIREWORKS_API_KEY, BRAVE_API_KEY, and GENESIS_TOKEN so mutable citizen/contractor code
 // cannot exfiltrate API keys or forge God decrees during tests.
 func sanitizedBuildEnv() []string {
 	allow := map[string]bool{
@@ -471,7 +471,7 @@ func (s *Supervisor) waitHealthyOrExit(ctx context.Context, exitCh <-chan error,
 	}
 }
 
-// SetPool configures the society gene pool ("lux" or "nox") and display name passed on first seed.
+// SetPool configures the society gene pool ("philosophers", "mixed", "adversarial", or "everyday") and display name passed on first seed.
 func (s *Supervisor) SetPool(pool, societyName string) {
 	s.pool = pool
 	s.societyName = societyName
@@ -486,8 +486,8 @@ func (s *Supervisor) launchProcess() (chan error, error) {
 	}
 
 	s.logBuf.Reset()
-	// Pass LUX_GENESIS_TOKEN via stripped env (never via CLI argv /proc/cmdline, never passing API keys).
-	env := append(sanitizedBuildEnv(), "LUX_GENESIS_TOKEN="+s.genesisToken)
+	// Pass GENESIS_TOKEN via stripped env (never via CLI argv /proc/cmdline, never passing API keys).
+	env := append(sanitizedBuildEnv(), "GENESIS_TOKEN="+s.genesisToken)
 	args := []string{
 		"--addr", s.listenAddr,
 		"--db", s.dbPath,
@@ -500,10 +500,10 @@ func (s *Supervisor) launchProcess() (chan error, error) {
 		if s.defaultModel != "" {
 			args = append(args, "--default-model", s.defaultModel)
 		}
-		if s.pool != "" && s.pool != "lux" {
+		if s.pool != "" {
 			args = append(args, "--pool", s.pool)
 		}
-		if s.societyName != "" && s.societyName != "Lux" {
+		if s.societyName != "" {
 			args = append(args, "--society-name", s.societyName)
 		}
 	}

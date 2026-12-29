@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
-const fantasyConstitutionText = `The Republic of Lux is a direct Town Hall constitutional republic of Nine Peoples, Great Houses, Merchant Dynasties, Endowed Colleges, Guilds, and Freeholders. All Charters require a flat 75% YES supermajority of active votes (above 20% quorum; DEFER excluded). Charters begin with 1 Cycle of Blind Opening (stances and falsifiable Crux Locks hidden), followed by 8 Cycles of Civil Disagreement (extendable +4 Cycles when >=10% of participants request), then 1 voting Cycle. No Unfunded Mandates: every non-zero Charter must declare its Lumen cost and funding source. Every Charter receives a Loyal Opposition Con-Brief from an assigned skeptic (paid a fixed fee). Flipping between SUPPORT and OPPOSE requires citing a triggering argument node on the same Charter plus written rationale and a fresh crux. World Charters passing 75% are forged into the Civic Apparatus by the non-voting Silent Artificers of the Deep Forge and sealed with a Runic Seal once their Foundry Trials pass.`
+const fantasyConstitutionText = `This Republic is a direct Town Hall constitutional republic of Nine Peoples, Great Houses, Merchant Dynasties, Endowed Colleges, Guilds, and Freeholders. All Charters require a flat 75% YES supermajority of active votes (above 20% quorum; DEFER excluded). Charters begin with 1 Cycle of Blind Opening (stances and falsifiable Crux Locks hidden), followed by 8 Cycles of Civil Disagreement (extendable +4 Cycles when >=10% of participants request), then 1 voting Cycle. No Unfunded Mandates: every non-zero Charter must declare its Lumen cost and funding source. Every Charter receives a Loyal Opposition Con-Brief from an assigned skeptic (paid a fixed fee). Flipping between SUPPORT and OPPOSE requires citing a triggering argument node on the same Charter plus written rationale and a fresh crux. World Charters passing 75% are forged into the Civic Apparatus by the non-voting Silent Artificers of the Deep Forge and sealed with a Runic Seal once their Foundry Trials pass.`
 
 // handleFantasyExpand idempotently upgrades Founding Elders (keyed strictly by citizen ID),
 // registers all 20 Great Houses, Merchant Dynasties, Academic Colleges & Working Clans,
@@ -59,7 +59,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 	}
 	houseHeads := map[string]string{}
 	var houseEndowments []houseEndowment
-	for _, ht := range genome.LuxHouseCatalog {
+	for _, ht := range genome.DefaultHouseCatalog {
 		_, err := s.st.UpsertHouse(ctx, models.House{
 			ID:          ht.ID,
 			Name:        ht.Name,
@@ -86,16 +86,16 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 		houseID string
 		prof    string
 	}{
-		"lux-0001": {"Vesperian Human", "house-solis", "charter_legist"},
-		"lux-0002": {"Sylvan Elf", "oakhart-compact", "sky_seer"},
-		"lux-0003": {"Quick-Silver Goblin", "house-corvus", "bourse_factor"},
-		"lux-0004": {"Clockwork Gnome", "guild-of-scales", "ledger_inquisitor"},
-		"lux-0005": {"Aurelian High Elf", "house-vance-marlowe", "charter_legist"},
-		"lux-0006": {"Mountain Dwarf", "royal-astral-collegium", "natural_philosopher"},
-		"lux-0007": {"Hearth-Ward Halfling", "granary-hearth-kin", "exchequer_economist"},
-		"lux-0008": {"Iron-March Orc", "house-ashblood", "exchequer_economist"},
-		"lux-0009": {"Starborn Tiefling", "house-sterling", "cipher_warden"},
-		"lux-0010": {"Aurelian High Elf", "luminous-stacks", "precedent_archivist"},
+		"cit-0001": {"Vesperian Human", "house-solis", "charter_legist"},
+		"cit-0002": {"Sylvan Elf", "oakhart-compact", "sky_seer"},
+		"cit-0003": {"Quick-Silver Goblin", "house-corvus", "bourse_factor"},
+		"cit-0004": {"Clockwork Gnome", "guild-of-scales", "ledger_inquisitor"},
+		"cit-0005": {"Aurelian High Elf", "house-vance-marlowe", "charter_legist"},
+		"cit-0006": {"Mountain Dwarf", "royal-astral-collegium", "natural_philosopher"},
+		"cit-0007": {"Hearth-Ward Halfling", "granary-hearth-kin", "exchequer_economist"},
+		"cit-0008": {"Iron-March Orc", "house-ashblood", "exchequer_economist"},
+		"cit-0009": {"Starborn Tiefling", "house-sterling", "cipher_warden"},
+		"cit-0010": {"Aurelian High Elf", "luminous-stacks", "precedent_archivist"},
 	}
 
 	upgraded := 0
@@ -125,7 +125,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 		}
 		var ordered []genome.Archetype
 		for _, lw := range c.Genome.Lineage {
-			for _, a := range genome.LuxGenePool {
+			for _, a := range genome.PhilosopherPool {
 				if a.Name == lw.Name {
 					ordered = append(ordered, a)
 					break
@@ -133,7 +133,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(ordered) == 0 {
-			ordered = genome.LuxGenePool[:2]
+			ordered = genome.PhilosopherPool[:2]
 		}
 		c.Race = race.Name
 		c.HouseID = hID
@@ -171,7 +171,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 
 	createdCount := 0
 	if toCreate > 0 {
-		newCitizens := genome.GenerateLuxCitizens(genome.GenerateOptions{
+		newCitizens := genome.GenerateCitizens(genome.GenerateOptions{
 			Seed:            req.Seed,
 			Count:           toCreate,
 			StartOffset:     len(existing),
@@ -193,7 +193,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. Persist designated House Heads.
-	for _, ht := range genome.LuxHouseCatalog {
+	for _, ht := range genome.DefaultHouseCatalog {
 		if headID := houseHeads[ht.ID]; headID != "" {
 			_, _ = s.st.UpsertHouse(ctx, models.House{
 				ID:            ht.ID,

@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lux-society/society/internal/api"
-	"github.com/lux-society/society/internal/genome"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/api"
+	"github.com/self-governing-society/society/internal/genome"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 // LawRegistry is the sandboxed extension surface exposed to each society's mutable `laws/` package.
@@ -44,11 +44,11 @@ func (r *LawRegistry) HandleGenesis(pattern string, h http.HandlerFunc) {
 func RunMain(registerLaws func(*LawRegistry) error) {
 	addr := flag.String("addr", ":8080", "HTTP listen address")
 	dbPath := flag.String("db", "society.db", "SQLite database path")
-	genesisToken := flag.String("genesis-token", os.Getenv("LUX_GENESIS_TOKEN"), "Shared secret for authenticated endpoints")
+	genesisToken := flag.String("genesis-token", os.Getenv("GENESIS_TOKEN"), "Shared secret for authenticated endpoints")
 	seedCitizens := flag.Int("seed-citizens", 0, "If >0 and DB has 0 total citizens, seed this many founders")
 	seedVal := flag.Uint64("seed", 20260101, "Deterministic seed for initial citizen generation")
-	pool := flag.String("pool", "lux", "Gene pool preset: 'lux' (philosophers) or 'nox' (50% normies, 25% philosophers, 25% supervillains)")
-	societyName := flag.String("society-name", "", "Display name of the society (defaults to Lux or Nox)")
+	pool := flag.String("pool", "philosophers", "Gene pool preset: 'philosophers', 'mixed' (50% everyday / 25% philosophers / 25% antagonists), 'adversarial', or 'everyday'")
+	societyName := flag.String("society-name", "MySociety", "Display name of the society")
 	defaultModel := flag.String("default-model", "", "Default model ID assigned to seeded citizens")
 	flag.Parse()
 
@@ -72,14 +72,11 @@ func RunMain(registerLaws func(*LawRegistry) error) {
 		}
 	}
 
-	name := *societyName
+	name := strings.TrimSpace(*societyName)
 	if name == "" {
-		if strings.EqualFold(*pool, "nox") {
-			name = "Nox"
-		} else {
-			name = "Lux"
-		}
+		name = "MySociety"
 	}
+	_, _ = st.RawWriterDB().Exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('society_name', ?)`, name)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -115,29 +112,20 @@ func seedInitialSociety(ctx context.Context, st *store.Store, pool, societyName 
 		return nil
 	}
 
-	isNox := strings.EqualFold(pool, "nox")
+	societyName = strings.TrimSpace(societyName)
 	if societyName == "" {
-		if isNox {
-			societyName = "Nox"
-		} else {
-			societyName = "Lux"
-		}
+		societyName = "MySociety"
 	}
-
-	var citizens []models.Citizen
-	if isNox {
-		citizens = genome.GenerateNoxCitizens(genome.GenerateOptions{
-			Seed:         seedVal,
-			Count:        count,
-			DefaultModel: defaultModel,
-		})
-	} else {
-		citizens = genome.GenerateLuxCitizens(genome.GenerateOptions{
-			Seed:         seedVal,
-			Count:        count,
-			DefaultModel: defaultModel,
-		})
-	}
+	idPrefix := slugPrefix(societyName)
+	citizens := genome.GenerateCitizens(genome.GenerateOptions{
+		Seed:           seedVal,
+		Count:          count,
+		DefaultModel:   defaultModel,
+		Pool:           pool,
+		SocietyName:    societyName,
+		IDPrefix:       idPrefix,
+		DisablePresets: strings.EqualFold(pool, "mixed") || strings.EqualFold(pool, "adversarial") || strings.EqualFold(pool, "everyday"),
+	})
 
 	// Create all 20 Households first and assign first member of each House as Head of Household!
 	headAssigned := map[string]string{}
@@ -146,7 +134,7 @@ func seedInitialSociety(ctx context.Context, st *store.Store, pool, societyName 
 			headAssigned[c.HouseID] = c.ID
 		}
 	}
-	for _, h := range genome.LuxHouseCatalog {
+	for _, h := range genome.DefaultHouseCatalog {
 		_, _ = st.UpsertHouse(ctx, models.House{
 			ID:            h.ID,
 			Name:          h.Name,
@@ -177,4 +165,20 @@ func seedInitialSociety(ctx context.Context, st *store.Store, pool, societyName 
 	})
 	log.Printf("seeded %d founding %s citizens (pool=%s) + 20 Households + Constitution", len(citizens), societyName, pool)
 	return nil
+}
+
+func slugPrefix(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 12 {
+			break
+		}
+	}
+	if b.Len() == 0 {
+		return "cit"
+	}
+	return b.String()
 }

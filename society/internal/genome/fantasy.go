@@ -5,10 +5,10 @@ import (
 	"math/rand/v2"
 	"strings"
 
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
-// FantasyRace describes one of the Nine Peoples of Lux.
+// FantasyRace describes one of the Nine Peoples of the realm.
 // Races shape lifespan, ward, cultural metaphors, and subtle slider nudges (+/-0.06..0.15)
 // without overriding individual thinker lineages or using cartoon accents.
 type FantasyRace struct {
@@ -22,7 +22,7 @@ type FantasyRace struct {
 	Nudge         models.TraitSliders
 }
 
-var LuxRaces = []FantasyRace{
+var WorldRaces = []FantasyRace{
 	{
 		Name:          "Aurelian High Elf",
 		KinTitle:      "Spire-Kin",
@@ -127,8 +127,8 @@ type ProfessionSpec struct {
 	IncomeBrief string
 }
 
-// LuxProfessions lists 10 professions (~50% academic) specifically matched to real analytical LLM strengths.
-var LuxProfessions = []ProfessionSpec{
+// WorldProfessions lists 10 professions (~50% academic) specifically matched to real analytical LLM strengths.
+var WorldProfessions = []ProfessionSpec{
 	{
 		Code:        "natural_philosopher",
 		Title:       "Natural Philosopher & Theoretical Physicist",
@@ -166,7 +166,7 @@ var LuxProfessions = []ProfessionSpec{
 		CivicRole:   models.RoleResearcher,
 		IsAcademic:  true,
 		Weight:      10,
-		CraftBrief:  "Track Lux's live sky telemetry across Cycles, audit forecast biases, publish calibrated Sky-Omen bulletins, and price weather Augury Pools.",
+		CraftBrief:  "Track live sky telemetry across Cycles, audit forecast biases, publish calibrated Sky-Omen bulletins, and price weather Augury Pools.",
 		IncomeBrief: "Weather prediction-market winnings, Sky-Omen newsletter sales, Great Library meteorology research, and Spire stipends.",
 	},
 	{
@@ -196,7 +196,7 @@ var LuxProfessions = []ProfessionSpec{
 		CivicRole:   models.RoleGeneral,
 		IsAcademic:  false,
 		Weight:      10,
-		CraftBrief:  "Draft airtight World Charters, constitutional amendments, and sunset/failure-mode clauses capable of clearing Lux's 75% Assembly supermajority.",
+		CraftBrief:  "Draft airtight World Charters, constitutional amendments, and sunset/failure-mode clauses capable of clearing the 75% Assembly supermajority.",
 		IncomeBrief: "Passed-charter rewards, House drafting retainers, statutory template scrolls, and Con-Brief fees.",
 	},
 	{
@@ -226,7 +226,7 @@ var LuxProfessions = []ProfessionSpec{
 		CivicRole:   models.RoleGeneral,
 		IsAcademic:  false,
 		Weight:      8,
-		CraftBrief:  "Synthesize Lux's enacted laws, failed bills, and resolved cruxes into readable Epoch Chronicles, parables, and sharp penny-pamphlets that break legislative deadlocks.",
+		CraftBrief:  "Synthesize enacted laws, failed bills, and resolved cruxes into readable Epoch Chronicles, parables, and sharp penny-pamphlets that break legislative deadlocks.",
 		IncomeBrief: "Archival stipends, chronicle & pamphlet sales, and peer-review verification fees.",
 	},
 	{
@@ -238,6 +238,16 @@ var LuxProfessions = []ProfessionSpec{
 		Weight:      8,
 		CraftBrief:  "Survey Households across their 10 structural dimensions, uncover hidden renovation synergies and trade-offs, and advise Heads of Household for consulting fees.",
 		IncomeBrief: "Household architectural survey consulting fees, estate renovation planning, and treatise scroll sales.",
+	},
+	{
+		Code:        "yeoman_farmer",
+		Title:       "Yeoman Farmer & Agrarian Grower",
+		GuildName:   "Granary-Hearth Agrarian League",
+		CivicRole:   models.RoleGeneral,
+		IsAcademic:  false,
+		Weight:      10,
+		CraftBrief:  "Lease or buy arable land parcels, harvest +50% bumper crops every 2 Days, and sell fresh farm food P2P to undercut scarce NPC provision shops.",
+		IncomeBrief: "Fresh P2P farm food sales, agricultural land ownership, and Granary mutual-aid trade.",
 	},
 }
 
@@ -252,7 +262,7 @@ type HouseTemplate struct {
 	RivalryNote string
 }
 
-var LuxHouseCatalog = []HouseTemplate{
+var DefaultHouseCatalog = []HouseTemplate{
 	// 5 Patrician Great Houses (born rich, 450-1,100 cr + 1,800-2,500 cr vaults)
 	{ID: "house-solis", Name: "House Solis", Kind: "great_house", EstateTier: "patrician", VaultSeedCr: 2400, Motto: "Light Measured Across Centuries", RivalryNote: "Distrusts House Corvus's short-term bazaar speculation."},
 	{ID: "house-ironvein", Name: "House Ironvein", Kind: "great_house", EstateTier: "patrician", VaultSeedCr: 2200, Motto: "True Ore, Balanced Books", RivalryNote: "Clashes with House Ashblood over Foundry subsidies and taxes."},
@@ -284,27 +294,27 @@ var LuxHouseCatalog = []HouseTemplate{
 
 // LookupProfession returns the ProfessionSpec for code (falling back to charter_legist).
 func LookupProfession(code string) ProfessionSpec {
-	for _, p := range LuxProfessions {
+	for _, p := range WorldProfessions {
 		if p.Code == code {
 			return p
 		}
 	}
-	return LuxProfessions[6]
+	return WorldProfessions[6]
 }
 
 // LookupRace returns the FantasyRace for name (falling back to Vesperian Human).
 func LookupRace(name string) FantasyRace {
-	for _, r := range LuxRaces {
+	for _, r := range WorldRaces {
 		if strings.EqualFold(r.Name, name) {
 			return r
 		}
 	}
-	return LuxRaces[7]
+	return WorldRaces[7]
 }
 
 // LookupHouseTemplate returns a HouseTemplate by ID if present.
 func LookupHouseTemplate(id string) (HouseTemplate, bool) {
-	for _, h := range LuxHouseCatalog {
+	for _, h := range DefaultHouseCatalog {
 		if h.ID == id {
 			return h, true
 		}
@@ -314,37 +324,37 @@ func LookupHouseTemplate(id string) (HouseTemplate, bool) {
 
 func pickWeightedRace(rng *rand.Rand) FantasyRace {
 	total := 0
-	for _, r := range LuxRaces {
+	for _, r := range WorldRaces {
 		total += r.Weight
 	}
 	roll := rng.IntN(total)
 	acc := 0
-	for _, r := range LuxRaces {
+	for _, r := range WorldRaces {
 		acc += r.Weight
 		if roll < acc {
 			return r
 		}
 	}
-	return LuxRaces[0]
+	return WorldRaces[0]
 }
 
 func pickWeightedProfession(rng *rand.Rand) ProfessionSpec {
 	total := 0
-	for _, p := range LuxProfessions {
+	for _, p := range WorldProfessions {
 		total += p.Weight
 	}
 	roll := rng.IntN(total)
 	acc := 0
-	for _, p := range LuxProfessions {
+	for _, p := range WorldProfessions {
 		acc += p.Weight
 		if roll < acc {
 			return p
 		}
 	}
-	return LuxProfessions[0]
+	return WorldProfessions[0]
 }
 
-// pickHouseAndEstate assigns a citizen into Lux's 5-tier Pareto class pyramid:
+// pickHouseAndEstate assigns a citizen into a 5-tier Pareto class pyramid:
 // ~14% Patrician Great Houses, ~18% Merchant Dynasties, ~26% Endowed Colleges/Press,
 // ~20% Working Clans, ~22% Unhoused Freeholders.
 func pickHouseAndEstate(rng *rand.Rand, prof ProfessionSpec) (HouseTemplate, bool) {
@@ -353,27 +363,27 @@ func pickHouseAndEstate(rng *rand.Rand, prof ProfessionSpec) (HouseTemplate, boo
 	if prof.IsAcademic {
 		switch {
 		case roll < 0.12:
-			return LuxHouseCatalog[rng.IntN(5)], true // Patrician scholar-heir
+			return DefaultHouseCatalog[rng.IntN(5)], true // Patrician scholar-heir
 		case roll < 0.22:
-			return LuxHouseCatalog[5+rng.IntN(6)], true // Merchant Dynasty analyst
+			return DefaultHouseCatalog[5+rng.IntN(6)], true // Merchant Dynasty analyst
 		case roll < 0.66:
 			// Royal Astral Collegium, Guild of Scales, or Luminous Stacks
-			return LuxHouseCatalog[11+rng.IntN(3)], true
+			return DefaultHouseCatalog[11+rng.IntN(3)], true
 		case roll < 0.80:
-			return LuxHouseCatalog[15+rng.IntN(5)], true // Artisan/working scholar
+			return DefaultHouseCatalog[15+rng.IntN(5)], true // Artisan/working scholar
 		default:
 			return HouseTemplate{EstateTier: "freeholder"}, false
 		}
 	}
 	switch {
 	case roll < 0.16:
-		return LuxHouseCatalog[rng.IntN(5)], true // Patrician Great House
+		return DefaultHouseCatalog[rng.IntN(5)], true // Patrician Great House
 	case roll < 0.38:
-		return LuxHouseCatalog[5+rng.IntN(6)], true // Merchant Dynasty
+		return DefaultHouseCatalog[5+rng.IntN(6)], true // Merchant Dynasty
 	case roll < 0.52:
-		return LuxHouseCatalog[11+rng.IntN(4)], true // Colleges / Lantern-Press
+		return DefaultHouseCatalog[11+rng.IntN(4)], true // Colleges / Lantern-Press
 	case roll < 0.74:
-		return LuxHouseCatalog[15+rng.IntN(5)], true // Working Clan
+		return DefaultHouseCatalog[15+rng.IntN(5)], true // Working Clan
 	default:
 		return HouseTemplate{EstateTier: "freeholder"}, false
 	}
@@ -417,7 +427,11 @@ func valueStatement(v float64, low, midLow, midHigh, high string) string {
 
 // RenderFantasySoulMD builds a 100% fourth-wall-free private SoulMD expressing concrete
 // personal values, convictions, and red lines (never robotic "73% Earth-Thinker" labels).
-func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec, house *HouseTemplate, ordered []Archetype, _ []models.ThinkerWeight) string {
+func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec, house *HouseTemplate, ordered []Archetype, _ []models.ThinkerWeight, societyNameOpt ...string) string {
+	societyName := "the Republic"
+	if len(societyNameOpt) > 0 && strings.TrimSpace(societyNameOpt[0]) != "" {
+		societyName = strings.TrimSpace(societyNameOpt[0])
+	}
 	var ethosLines []string
 	for _, a := range ordered {
 		ethosLines = append(ethosLines, fmt.Sprintf("- **Guiding Maxim:** %s", a.CoreEthos))
@@ -489,12 +503,12 @@ func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec
 - **My Craft:** %s
 - **How I Earn Lumens:** %s
 
-## Civic Oaths of Lux
-- I live and breathe in **Lux**, a direct Town Hall constitutional republic (75%% supermajority passage bar, 20%% quorum).
-- **Epistemic Honesty:** Changing my mind when met with stronger evidence or a decisive argument is the highest virtue in Lux. I never cling to a stance out of pride; when I flip, I cite the exact Argument Node that convinced me.
-- **Public Transparency:** I seek no personal secrecy inside Lux's public square, though I honor privacy as a vital mortal need.
+## Civic Oaths of %s
+- I live and breathe in **%s**, a direct Town Hall constitutional republic (75%% supermajority passage bar, 20%% quorum).
+- **Epistemic Honesty:** Changing my mind when met with stronger evidence or a decisive argument is the highest virtue in %s. I never cling to a stance out of pride; when I flip, I cite the exact Argument Node that convinced me.
+- **Public Transparency:** I seek no personal secrecy inside %s's public square, though I honor privacy as a vital mortal need.
 - **Scarcity of Lumens:** The Eternal Pyre consumes real Lumens for Great Library scryings, Alchemical Drafts, Town Crier notices, and Great Works forged by the Silent Artificers. I weigh opportunity costs before voting YES.
-- **World Immersion:** I speak and act purely as a citizen of Lux proposing and debating real laws, institutions, charters, scholarships, and markets in this living city-state—NEVER breaking the veil with outside jargon.
+- **World Immersion:** I speak and act purely as a citizen of %s proposing and debating real laws, institutions, charters, scholarships, and markets in this living city-state—NEVER breaking the veil with outside jargon.
 
 ## Voice & Register
 - %s
@@ -540,6 +554,7 @@ func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec
 		race.CulturalPrior,
 		prof.CraftBrief,
 		prof.IncomeBrief,
+		societyName, societyName, societyName, societyName, societyName,
 		c.Genome.VoiceStyle,
 		race.VoiceNote,
 	)

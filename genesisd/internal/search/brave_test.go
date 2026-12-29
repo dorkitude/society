@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/search"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/search"
 )
 
 func TestBraveClientMeteringCreditAndSightDraughtRefunds(t *testing.T) {
@@ -38,7 +38,7 @@ func TestBraveClientMeteringCreditAndSightDraughtRefunds(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := config.DefaultLux(t.TempDir())
+	cfg := config.DefaultConfig(t.TempDir(), "TestSociety")
 	cfg.BraveBaseURL = srv.URL
 	cfg.BraveAPIKey = "brave-test-key"
 	cfg.BraveQueryPriceCredits = 5

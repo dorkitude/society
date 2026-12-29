@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lux-society/society/internal/market"
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/market"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 func (s *Server) registerFlourishingRoutes() {

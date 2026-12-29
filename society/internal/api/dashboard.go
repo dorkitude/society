@@ -16,7 +16,7 @@ const dashboardHTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Lux — World of Light Observer</title>
+<title>Self-Governing Society — Live Observer</title>
 <style>
   :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --gold:#f0b429; --green:#3fb950; --red:#f85149; --blue:#58a6ff; --purple:#bc8cff; }
   * { box-sizing:border-box; }
@@ -49,7 +49,7 @@ const dashboardHTML = `<!doctype html>
 </head>
 <body>
 <header>
-  <h1>☀ LUX — World of Light (Live Observer)</h1>
+  <h1>Self-Governing Society — Live Observer</h1>
   <div class="stats">
     <div>Tick: <strong id="st-tick">0</strong></div>
     <div>Citizens: <strong id="st-cit">0</strong></div>
@@ -79,7 +79,7 @@ const dashboardHTML = `<!doctype html>
       <div id="flips">Loading...</div>
     </section>
     <section>
-      <h2>Citizens of Lux</h2>
+      <h2>Citizens</h2>
       <div id="citizens">Loading...</div>
     </section>
   </div>

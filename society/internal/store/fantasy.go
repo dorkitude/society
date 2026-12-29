@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 // CitizenProfileUpdate updates a citizen's fantasy race, house, profession, and optionally soul/worldview.
@@ -150,7 +150,7 @@ func (s *Store) TouchCitizenActionTick(ctx context.Context, citizenID string, ti
 func (s *Store) UpsertPublicConstitution(ctx context.Context, text string, tick int64) error {
 	_, err := s.writer.ExecContext(ctx, `
 		INSERT INTO rag_docs (id, owner_id, scope, doc_type, ref_id, title, content, tags, tick, created_at)
-		VALUES ('doc-lux-constitution-v1', 'CONSTITUTION', 'public', 'bill', 'constitution', 'Constitution of the Republic of Lux', ?, 'constitution,rules,voting,lux,charter', ?, ?)
+		VALUES ('doc-constitution-v1', 'CONSTITUTION', 'public', 'bill', 'constitution', 'Founding Constitution', ?, 'constitution,rules,voting,charter', ?, ?)
 		ON CONFLICT(id) DO UPDATE SET content = excluded.content, tick = excluded.tick`,
 		text, tick, time.Now().UTC().Format(time.RFC3339Nano),
 	)

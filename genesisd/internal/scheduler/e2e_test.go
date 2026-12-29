@@ -13,14 +13,14 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/contractors"
-	"github.com/lux-society/genesisd/internal/god"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
-	"github.com/lux-society/genesisd/internal/scheduler"
-	"github.com/lux-society/genesisd/internal/search"
-	"github.com/lux-society/genesisd/internal/watchdog"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/contractors"
+	"github.com/self-governing-society/genesisd/internal/god"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/scheduler"
+	"github.com/self-governing-society/genesisd/internal/search"
+	"github.com/self-governing-society/genesisd/internal/watchdog"
 )
 
 func freePort(t *testing.T) int {
@@ -34,18 +34,18 @@ func freePort(t *testing.T) int {
 	return p
 }
 
-// TestLuxFullCivilizationEndToEnd proves the complete Lux v1 loop live against a real forked
+// TestFullCivilizationEndToEnd proves the complete society loop live against a real forked
 // society server managed by Watchdog, including:
 // - Founder birth + Divine Inspiration
 // - Elixir of Insight + Chrono-Tonic bonus wake + Metered Brave Search + Paid Reflection charging
 // - Funded code_change Bill (deposit held in ESCROW) + P2P Knowledge Scroll (two-phase ESCROW + inbox delivery + RAG)
 // - Town Square Ad + Loyal Opposition Con-Brief (single fee per bill) + Opinion State Machine Flip
 // - 75% Direct Town Hall Vote -> Kimi K <-> GLM Cross-Review & Mutual Merge -> Live Deploy & Enacted!
-func TestLuxFullCivilizationEndToEnd(t *testing.T) {
+func TestFullCivilizationEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
 	templateDir := filepath.Join("..", "..", "..", "society")
-	forkDir := filepath.Join(tmp, "lux-fork")
+	forkDir := filepath.Join(tmp, "society-fork")
 	dbPath := filepath.Join(tmp, "society.db")
 
 	if _, err := watchdog.InitFork(templateDir, forkDir); err != nil {
@@ -56,7 +56,7 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	const token = "e2e-genesis-secret"
 
-	cfg := config.DefaultLux(tmp)
+	cfg := config.DefaultConfig(tmp, "Cit")
 	cfg.SocietyForkDir = forkDir
 	cfg.SocietyAddr = addr
 	cfg.SocietyBaseURL = "http://" + addr
@@ -69,6 +69,7 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	sup.SetInitialSeed(cfg.InitialCitizens, cfg.Seed, cfg.BaseCitizenModel)
+	sup.SetPool("philosophers", "Cit")
 	if err := sup.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -82,12 +83,12 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 
 	_, _ = led.MintToTreasury(ctx, 5000, "Genesis Treasury", 0)
 	for i := 1; i <= 6; i++ {
-		cid := fmt.Sprintf("lux-%04d", i)
+		cid := fmt.Sprintf("cit-%04d", i)
 		_, _ = led.Transfer(ctx, ledger.AccountFedIssuance, ledger.CitizenAccount(cid), 200, "Genesis Wallet", 0, "seed-"+cid)
 	}
 
 	godCtrl := god.NewController(cfg, led)
-	if _, err := godCtrl.WhisperInspiration(ctx, "lux-0001", "Constitution Banner", "Propose a code_change bill adding LuxVersion='1.1.0-lux' in internal/models."); err != nil {
+	if _, err := godCtrl.WhisperInspiration(ctx, "cit-0001", "Constitution Banner", "Propose a code_change bill adding SocietyVersion='1.1.0-civic' in internal/models."); err != nil {
 		t.Fatalf("WhisperInspiration: %v", err)
 	}
 
@@ -154,15 +155,15 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 		Handler: func(req llm.CompletionRequest) (string, error) {
 			if req.CitizenID == "CONTRACTOR_AUTHOR" {
 				raw, _ := json.Marshal(contractors.AuthorProposal{
-					Summary: "Add LuxVersion constant and unit test per passed bill",
+					Summary: "Add SocietyVersion constant and unit test per passed bill",
 					Files: []contractors.FileEdit{
 						{
 							Path:    "internal/models/version.go",
-							Content: "package models\n\nconst LuxVersion = \"1.1.0-lux\"\n",
+							Content: "package models\n\nconst SocietyVersion = \"1.1.0-civic\"\n",
 						},
 						{
 							Path:    "internal/models/version_test.go",
-							Content: "package models\n\nimport \"testing\"\n\nfunc TestLuxVersion(t *testing.T) {\n\tif LuxVersion != \"1.1.0-lux\" { t.Fatal(LuxVersion) }\n}\n",
+							Content: "package models\n\nimport \"testing\"\n\nfunc TestSocietyVersion(t *testing.T) {\n\tif SocietyVersion != \"1.1.0-civic\" { t.Fatal(SocietyVersion) }\n}\n",
 						},
 					},
 					Vote: "merge",
@@ -183,7 +184,7 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 			skid := skepticID
 			evid := evidenceNodeID
 			lid := listingID
-			if req.CitizenID == "lux-0001" && req.ModelID == cfg.ElixirSmartModel {
+			if req.CitizenID == "cit-0001" && req.ModelID == cfg.ElixirSmartModel {
 				elixirUsedByCitizen1 = true
 			}
 			mu.Unlock()
@@ -192,20 +193,20 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 			switch tk {
 			case 1:
 				switch req.CitizenID {
-				case "lux-0001":
+				case "cit-0001":
 					act = scheduler.CitizenAction{Action: "buy_potion", PotionKind: "elixir_of_insight"}
-				case "lux-0002":
+				case "cit-0002":
 					act = scheduler.CitizenAction{
 						Action:       "create_listing",
 						Kind:         "knowledge_scroll",
-						Title:        "Lux Governance Versioning Scroll",
+						Title:        "Governance Versioning Scroll",
 						Description:  "Best practices for semantic versioning in self-modifying servers.",
-						Content:      "Semantic versioning version110lux enables rollback traceability.",
+						Content:      "Semantic versioning version110civic enables rollback traceability.",
 						PriceCredits: 20,
 					}
-				case "lux-0003":
+				case "cit-0003":
 					act = scheduler.CitizenAction{Action: "brave_search", Query: "Go semantic versioning best practices"}
-				case "lux-0006":
+				case "cit-0006":
 					act = scheduler.CitizenAction{Action: "buy_potion", PotionKind: "chrono_tonic"}
 				default:
 					act = scheduler.CitizenAction{Action: "noop"}
@@ -213,31 +214,31 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 
 			case 2:
 				switch req.CitizenID {
-				case "lux-0001":
+				case "cit-0001":
 					act = scheduler.CitizenAction{
 						Action:           "propose_bill",
-						Title:            "Add LuxVersion Constant",
-						Summary:          "Define models.LuxVersion = 1.1.0-lux with unit test.",
-						SpecMD:           "Add internal/models/version.go with LuxVersion = \"1.1.0-lux\" and a unit test.",
+						Title:            "Add SocietyVersion Constant",
+						Summary:          "Define models.SocietyVersion = 1.1.0-civic with unit test.",
+						SpecMD:           "Add internal/models/version.go with SocietyVersion = \"1.1.0-civic\" and a unit test.",
 						BillType:         "code_change",
 						EstimatedCredits: 100,
 						FundingSource:    "treasury",
-						FundingDetail:    "100 credits from Lux Treasury",
+						FundingDetail:    "100 credits from Treasury",
 						DebateTicks:      2,
 					}
-				case "lux-0003":
+				case "cit-0003":
 					if lid != "" {
 						act = scheduler.CitizenAction{Action: "buy_listing", ListingID: lid}
 					}
-				case "lux-0002":
+				case "cit-0002":
 					act = scheduler.CitizenAction{
 						Action:        "buy_ad",
 						Headline:      "Read My Versioning Scroll!",
-						Body:          "20 credits in the Lux P2P Market.",
+						Body:          "20 credits in the P2P Market.",
 						Amount:        15,
 						DurationTicks: 4,
 					}
-				case "lux-0005":
+				case "cit-0005":
 					// Exercise paid_reflection charging!
 					act = scheduler.CitizenAction{
 						Action:         "update_worldview",
@@ -250,14 +251,14 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 
 			case 3:
 				switch req.CitizenID {
-				case "lux-0001":
+				case "cit-0001":
 					act = scheduler.CitizenAction{
 						Action:    "post_argument",
 						BillID:    bid,
 						Kind:      "evidence",
 						Title:     "Traceability benchmark confirms zero overhead",
-						Body:      "Adding a compile-time LuxVersion constant adds 0ns runtime cost and simplifies rollback triage.",
-						Citations: []string{"arxiv://lux/versioning"},
+						Body:      "Adding a compile-time SocietyVersion constant adds 0ns runtime cost and simplifies rollback triage.",
+						Citations: []string{"arxiv://society/versioning"},
 					}
 				case skid:
 					act = scheduler.CitizenAction{
@@ -267,7 +268,7 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 						Title:  "Con-Brief: Minor contractor cost",
 						Body:   "Spends 100 treasury credits for a minor constant; justified only if it aids rollback observability.",
 					}
-				case "lux-0004":
+				case "cit-0004":
 					act = scheduler.CitizenAction{
 						Action:        "set_opinion",
 						BillID:        bid,
@@ -285,25 +286,25 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 
 			case 4:
 				switch req.CitizenID {
-				case "lux-0004":
+				case "cit-0004":
 					act = scheduler.CitizenAction{
 						Action:           "set_opinion",
 						BillID:           bid,
 						Stance:           "support",
-						CruxCondition:    "Revert if LuxVersion breaks builds",
+						CruxCondition:    "Revert if SocietyVersion breaks builds",
 						TriggeringNodeID: evid,
 						Rationale:        "Evidence node proved 0ns runtime overhead and rollback clarity, satisfying my crux.",
 						CruxSatisfied:    true,
 					}
-				case "lux-0001":
+				case "cit-0001":
 					act = scheduler.CitizenAction{
 						Action:        "set_opinion",
 						BillID:        bid,
 						Stance:        "support",
 						CruxCondition: "Revert if build fails",
 					}
-				case "lux-0003":
-					act = scheduler.CitizenAction{Action: "rag_search", Query: "version110lux"}
+				case "cit-0003":
+					act = scheduler.CitizenAction{Action: "rag_search", Query: "version110civic"}
 				default:
 					act = scheduler.CitizenAction{Action: "noop"}
 				}
@@ -344,10 +345,10 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 		t.Fatalf("expected 1 merged code_change bill, got %d", mergedCount)
 	}
 	if chronoBonus < 1 {
-		t.Fatalf("expected >=1 Chrono-Tonic bonus wake for lux-0006, got %d", chronoBonus)
+		t.Fatalf("expected >=1 Chrono-Tonic bonus wake for cit-0006, got %d", chronoBonus)
 	}
 	if !elixirUsedByCitizen1 {
-		t.Fatalf("expected lux-0001 to route to ElixirSmartModel while Elixir of Insight was active")
+		t.Fatalf("expected cit-0001 to route to ElixirSmartModel while Elixir of Insight was active")
 	}
 
 	// Verify ESCROW drained back to 0 (deposit refunded cleanly after bill passed!).
@@ -356,17 +357,17 @@ func TestLuxFullCivilizationEndToEnd(t *testing.T) {
 		t.Fatalf("expected 0 remaining in ESCROW after bill & market settlement, got %d", escrowBal)
 	}
 
-	// Verify paid_reflection actually debited credits from lux-0005!
-	bal5, _ := led.Balance(ctx, ledger.CitizenAccount("lux-0005"))
+	// Verify paid_reflection actually debited credits from cit-0005!
+	bal5, _ := led.Balance(ctx, ledger.CitizenAccount("cit-0005"))
 	// Started 200 + 5 ticks * 5 UBI = 225 - 25 paid reflection = 200.
 	if bal5 != 200 {
-		t.Fatalf("expected lux-0005 balance=200 after 25-credit paid reflection, got %d", bal5)
+		t.Fatalf("expected cit-0005 balance=200 after 25-credit paid reflection, got %d", bal5)
 	}
 
-	// Verify merged Go code exists in Lux's live fork & server is healthy.
+	// Verify merged Go code exists in the live fork & server is healthy.
 	verBytes, err := os.ReadFile(filepath.Join(forkDir, "internal", "models", "version.go"))
-	if err != nil || !strings.Contains(string(verBytes), "1.1.0-lux") {
-		t.Fatalf("expected merged version.go in Lux fork, err=%v content=%q", err, string(verBytes))
+	if err != nil || !strings.Contains(string(verBytes), "1.1.0-civic") {
+		t.Fatalf("expected merged version.go in society fork, err=%v content=%q", err, string(verBytes))
 	}
 	if err := sup.HealthCheck(ctx); err != nil {
 		t.Fatalf("society unhealthy after live E2E deploy: %v", err)

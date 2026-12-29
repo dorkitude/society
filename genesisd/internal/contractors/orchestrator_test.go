@@ -11,11 +11,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lux-society/genesisd/internal/config"
-	"github.com/lux-society/genesisd/internal/contractors"
-	"github.com/lux-society/genesisd/internal/ledger"
-	"github.com/lux-society/genesisd/internal/llm"
-	"github.com/lux-society/genesisd/internal/watchdog"
+	"github.com/self-governing-society/genesisd/internal/config"
+	"github.com/self-governing-society/genesisd/internal/contractors"
+	"github.com/self-governing-society/genesisd/internal/ledger"
+	"github.com/self-governing-society/genesisd/internal/llm"
+	"github.com/self-governing-society/genesisd/internal/watchdog"
 )
 
 func freePort(t *testing.T) int {
@@ -33,7 +33,7 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()
 	templateDir := filepath.Join("..", "..", "..", "society")
-	forkDir := filepath.Join(tmp, "lux-fork")
+	forkDir := filepath.Join(tmp, "society-fork")
 	dbPath := filepath.Join(tmp, "society.db")
 
 	if _, err := watchdog.InitFork(templateDir, forkDir); err != nil {
@@ -51,7 +51,7 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 	}
 	defer func() { _ = sup.Stop() }()
 
-	cfg := config.DefaultLux(tmp)
+	cfg := config.DefaultConfig(tmp, "TestSociety")
 	cfg.SocietyForkDir = forkDir
 	led, err := ledger.Open(":memory:", cfg.MonthlyBudgetMicroUSD(), cfg.SREReservePercent)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 			defer mu.Unlock()
 			if req.CitizenID == "CONTRACTOR_AUTHOR" {
 				authorCalls++
-				if len(req.Messages) > 1 && strings.Contains(req.Messages[1].Content, "module github.com/lux-society/society") {
+				if len(req.Messages) > 1 && strings.Contains(req.Messages[1].Content, "module github.com/self-governing-society/society") {
 					sawGoModInPrompt = true
 				}
 				switch authorCalls {
@@ -88,15 +88,15 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 					// Round 2: Valid Go file + a test that creates an untracked junk artifact during `go test`!
 					// Clean re-apply & explicit staging MUST strip the test artifact before git diff / commit!
 					raw, _ := json.Marshal(contractors.AuthorProposal{
-						Summary: "Add Lux motto constant",
+						Summary: "Add society motto constant",
 						Files: []contractors.FileEdit{
 							{
 								Path:    "internal/models/motto.go",
-								Content: "package models\n\nconst LuxMotto = \"In Evidence We Trust\"\n",
+								Content: "package models\n\nconst SocietyMotto = \"In Evidence We Trust\"\n",
 							},
 							{
 								Path:    "internal/models/motto_test.go",
-								Content: "package models\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestLuxMotto(t *testing.T) {\n\t_ = os.WriteFile(\"test_junk_artifact.txt\", []byte(\"leaked\"), 0o644)\n\tif LuxMotto == \"\" { t.Fatal(\"empty\") }\n}\n",
+								Content: "package models\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestSocietyMotto(t *testing.T) {\n\t_ = os.WriteFile(\"test_junk_artifact.txt\", []byte(\"leaked\"), 0o644)\n\tif SocietyMotto == \"\" { t.Fatal(\"empty\") }\n}\n",
 							},
 						},
 						Vote: "merge",
@@ -104,22 +104,22 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 					return string(raw), nil
 				default:
 					raw, _ := json.Marshal(contractors.AuthorProposal{
-						Summary: "Add Lux motto constant + clean unit test + surgical patch on server.go comment",
+						Summary: "Add society motto constant + clean unit test + surgical patch on server.go comment",
 						Files: []contractors.FileEdit{
 							{
 								Path:    "internal/models/motto.go",
-								Content: "package models\n\nconst LuxMotto = \"In Evidence We Trust\"\n",
+								Content: "package models\n\nconst SocietyMotto = \"In Evidence We Trust\"\n",
 							},
 							{
 								Path:    "internal/models/motto_test.go",
-								Content: "package models\n\nimport \"testing\"\n\nfunc TestLuxMotto(t *testing.T) {\n\tif LuxMotto == \"\" { t.Fatal(\"empty\") }\n}\n",
+								Content: "package models\n\nimport \"testing\"\n\nfunc TestSocietyMotto(t *testing.T) {\n\tif SocietyMotto == \"\" { t.Fatal(\"empty\") }\n}\n",
 							},
 						},
 						Patches: []contractors.FilePatch{
 							{
 								Path:        "internal/api/server.go",
 								Target:      "package api",
-								Replacement: "// Lux API server (patched by contractor test)\npackage api",
+								Replacement: "// Society API server (patched by contractor test)\npackage api",
 							},
 						},
 						Vote: "merge",
@@ -137,7 +137,7 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 				}
 				raw, _ := json.Marshal(contractors.ReviewDecision{
 					Vote:     "request_changes",
-					Comments: "Remove unnecessary test file write in TestLuxMotto.",
+					Comments: "Remove unnecessary test file write in TestSocietyMotto.",
 				})
 				return string(raw), nil
 			}
@@ -152,8 +152,8 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 	orch := contractors.NewOrchestrator(cfg, led, mockLLM, sup)
 	res, err := orch.ExecuteJob(ctx, contractors.JobInput{
 		JobID:       "bill-motto-1",
-		Title:       "Add Lux Motto Constant",
-		SpecMD:      "Define models.LuxMotto and add a unit test.",
+		Title:       "Add Society Motto Constant",
+		SpecMD:      "Define models.SocietyMotto and add a unit test.",
 		CurrentTick: 5,
 	})
 	if err != nil {
@@ -166,7 +166,7 @@ func TestContractorCrossReviewContextSymlinkSafetyAndMutualMerge(t *testing.T) {
 		t.Fatalf("unexpected JobResult: %+v", res)
 	}
 
-	// Verify test_junk_artifact.txt did NOT get committed into Lux's fork!
+	// Verify test_junk_artifact.txt did NOT get committed into the society fork!
 	if _, err := os.Stat(filepath.Join(forkDir, "internal", "models", "test_junk_artifact.txt")); !os.IsNotExist(err) {
 		t.Fatalf("test_junk_artifact.txt leaked into merged main branch!")
 	}

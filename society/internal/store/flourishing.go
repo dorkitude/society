@@ -15,7 +15,7 @@ import (
 // ErrForbidden indicates a citizen attempted an organization/leadership action without authority.
 var ErrForbidden = errors.New("forbidden")
 
-// Friendship represents a 1:1 social bond between two Lux citizens.
+// Friendship represents a 1:1 social bond between two citizens.
 // Bonds grow strongly from 1:1 shared projects (co-sponsoring bills, co-founding businesses,
 // joint research) and decay each Day without shared projects.
 type Friendship struct {

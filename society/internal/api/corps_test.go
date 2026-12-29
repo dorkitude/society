@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 const corpsTestToken = "corps-test-token"

@@ -11,13 +11,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/lux-society/society/internal/models"
-	"github.com/lux-society/society/internal/slugid"
-	"github.com/lux-society/society/internal/store"
+	"github.com/self-governing-society/society/internal/models"
+	"github.com/self-governing-society/society/internal/slugid"
+	"github.com/self-governing-society/society/internal/store"
 )
 
 const (
-	MaxAdDurationTicks = 120 // Max 30 Lux days at 4 ticks/day (prevents int64 overflow & permanent ads)
+	MaxAdDurationTicks = 120 // Max 30 society days at 4 ticks/day (prevents int64 overflow & permanent ads)
 	MaxAdHeadlineRunes = 140
 	MaxAdBodyRunes     = 500
 	MaxListingTitle    = 200
@@ -32,7 +32,7 @@ var (
 	ErrInactiveCitizen  = errors.New("citizen does not exist or is hibernated")
 )
 
-// Service manages Lux's P2P knowledge/service marketplace and Town Square advertising.
+// Service manages the society's P2P knowledge/service marketplace and Town Square advertising.
 type Service struct {
 	st *store.Store
 }
@@ -347,7 +347,7 @@ func (m *Service) CreateAdBanner(ctx context.Context, in CreateAdInput, tick int
 	}
 	dur := in.Duration
 	if dur <= 0 {
-		dur = 4 // Default 1 Lux day (4 ticks)
+		dur = 4 // Default 1 society day (4 ticks)
 	}
 	if dur > MaxAdDurationTicks {
 		return models.AdBanner{}, fmt.Errorf("%w: ad duration cannot exceed %d ticks", store.ErrInvalidInput, MaxAdDurationTicks)

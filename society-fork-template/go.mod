@@ -1,8 +1,8 @@
-module github.com/lux-society/society-laws
+module github.com/self-governing-society/society-laws
 
 go 1.27.5
 
-require github.com/lux-society/society v0.0.0
+require github.com/self-governing-society/society v0.0.0
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
@@ -17,4 +17,4 @@ require (
 	modernc.org/sqlite v1.64.0 // indirect
 )
 
-replace github.com/lux-society/society => ../society
+replace github.com/self-governing-society/society => ../society
