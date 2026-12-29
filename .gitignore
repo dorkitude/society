@@ -1,0 +1,17 @@
+# Binaries & build artifacts
+bin/
+*.exe
+*.out
+*.test
+
+# Runtime data & live society forks
+data/
+societies/
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets & local env
+.env
+.env.local
+config.local.yaml
