@@ -143,12 +143,14 @@ type HappinessSnapshot struct {
 // CitizenFlourishingBrief is the compact prompt & API summary of a citizen's Happiness,
 // Net Worth, active 1:1 Friendships (and decaying ones), and open Organization Proposals.
 type CitizenFlourishingBrief struct {
-	Latest          HappinessSnapshot `json:"latest"`
-	LowestDims      []string          `json:"lowest_dims"`
-	Friends         []Friendship      `json:"friends"`
-	EquityHoldings  []OrgEquity       `json:"equity_holdings"`
-	OpenOrgProps    []OrgProposal     `json:"open_org_proposals"`
-	LeadershipOrgs  []string          `json:"leadership_orgs"`
+	Latest           HappinessSnapshot `json:"latest"`
+	LowestDims       []string          `json:"lowest_dims"`
+	Friends          []Friendship      `json:"friends"`
+	EquityHoldings   []OrgEquity       `json:"equity_holdings"`
+	OpenOrgProps     []OrgProposal     `json:"open_org_proposals"`
+	LeadershipOrgs   []string          `json:"leadership_orgs"`
+	Badges           []string          `json:"badges,omitempty"`
+	PassedBillsCount int               `json:"passed_bills_count"`
 }
 
 func (s *Store) initFlourishingSchema(ctx context.Context) error {
@@ -843,6 +845,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 	endsRec := loadIntMap(`SELECT author_id, COALESCE(SUM(endorsements),0) FROM argument_nodes GROUP BY author_id`)
 	billsProp := loadIntMap(`SELECT proposer_id, COUNT(*) FROM bills WHERE proposer_id != 'GOD' GROUP BY proposer_id`)
 	billsPassed := loadIntMap(`SELECT proposer_id, COUNT(*) FROM bills WHERE status IN ('passed','executing','enacted') AND proposer_id != 'GOD' GROUP BY proposer_id`)
+	billsEnactedCode := loadIntMap(`SELECT proposer_id, COUNT(*) FROM bills WHERE status = 'enacted' AND bill_type IN ('code_change','world_charter') AND proposer_id != 'GOD' GROUP BY proposer_id`)
 	pubsCnt := loadIntMap(`SELECT seller_id, COUNT(*) FROM market_listings GROUP BY seller_id`)
 	salesRec := loadIntMap(`SELECT seller_id, COALESCE(SUM(sales_count),0) FROM market_listings GROUP BY seller_id`)
 	revsWritten := loadIntMap(`SELECT reviewer_id, COUNT(*) FROM scroll_reviews GROUP BY reviewer_id`)
@@ -954,16 +957,33 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			chatBelonging += 4.0 // Multi-channel town square presence bonus!
 		}
 		belonging := clampScore(12 + math.Min(58, friendSum[c.id]*0.42) + math.Min(20, float64(friendCount[c.id])*4.5) + math.Min(15, float64(activeProj[c.id])*5.0) + chatBelonging)
-		// 3. Renown (endorsements, scroll sales, verified reviews, enacted bills, vanity & rare gear, chat presence!)
+		// 3. Renown (endorsements, scroll sales, verified reviews, MASSIVE Lawgiver badge honor, vanity & rare gear, chat presence!)
 		gearRenown := math.Min(12.0, float64(itemCnt[c.id])*3.0+float64(rareItemCnt[c.id])*4.0)
 		chatRenown := math.Min(12.0, float64(chatRecentCnt[c.id])*3.0)
-		renown := clampScore(10 + 18*math.Log1p(float64(endsRec[c.id])) + 14*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + 16*math.Log1p(float64(billsPassed[c.id]*3)) + gearRenown + chatRenown)
-		// 4. Civic Agency (votes, arguments, proposals, leadership)
+		lawgiverRenown := 0.0
+		lawgiverCivic := 0.0
+		lawgiverPride := 0.0
+		lawgiverMental := 0.0
+		if bp := billsPassed[c.id]; bp > 0 {
+			lawgiverRenown = 35.0
+			lawgiverCivic = 25.0
+			lawgiverPride = 15.0
+			lawgiverMental = 10.0
+			if bp >= 2 {
+				lawgiverRenown = 48.0
+				lawgiverCivic = 35.0
+			}
+			if billsEnactedCode[c.id] > 0 {
+				lawgiverRenown += 15.0 // Architect of the Realm permanent bonus!
+			}
+		}
+		renown := clampScore(10 + 18*math.Log1p(float64(endsRec[c.id])) + 14*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + lawgiverRenown + gearRenown + chatRenown)
+		// 4. Civic Agency (votes, arguments, proposals, leadership, Lawgiver honor!)
 		leadBonus := 0.0
 		if hasLeadership[c.id] {
 			leadBonus = 14.0
 		}
-		civicAgency := clampScore(14 + 14*math.Log1p(float64(votesCnt[c.id])) + 14*math.Log1p(float64(argsCnt[c.id])) + 12*math.Log1p(float64(billsProp[c.id]+orgPropsCnt[c.id])) + leadBonus)
+		civicAgency := clampScore(14 + 14*math.Log1p(float64(votesCnt[c.id])) + 14*math.Log1p(float64(argsCnt[c.id])) + 12*math.Log1p(float64(billsProp[c.id]+orgPropsCnt[c.id])) + leadBonus + lawgiverCivic)
 		// 5. Craft Mastery (publications, peer reviews, retainers, market activity)
 		craftMastery := clampScore(15 + 18*math.Log1p(float64(pubsCnt[c.id]*2+revsWritten[c.id])) + 10*float64(minInt64(retainersCnt[c.id], 2)) + 8*math.Log1p(float64(betsCnt[c.id])))
 		// 6. Epistemic Growth (library scrying, buying scrolls, honest Crux flips, worldview updates, "How I Think the World Works"!)
@@ -994,16 +1014,16 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			}
 		}
 		autonomy := clampScore(42 + 24*math.Min(1.0, float64(liq)/250.0) + 12*math.Min(1.0, float64(votesCnt[c.id])/8.0) + recency + todoBonus)
-		// 9. Kinship Pride (House vault health + 10-dim Household state + org engagement)
+		// 9. Kinship Pride (House vault health + 10-dim Household state + org engagement + Lawgiver legacy!)
 		kinshipPride := 45.0
 		if c.houseID != "" {
 			hsScore := houseOverall[c.houseID]
 			if hsScore <= 0 {
 				hsScore = 44.0
 			}
-			kinshipPride = clampScore(20 + 36*math.Min(1.0, math.Max(0, float64(hv))/6000.0) + 0.30*hsScore + 10*math.Log1p(float64(orgPropsCnt[c.id])) + leadBonus*0.5)
+			kinshipPride = clampScore(20 + 36*math.Min(1.0, math.Max(0, float64(hv))/6000.0) + 0.30*hsScore + 10*math.Log1p(float64(orgPropsCnt[c.id])) + leadBonus*0.5 + lawgiverPride)
 		} else {
-			kinshipPride = clampScore(32 + 48*math.Min(1.0, math.Max(0, float64(nw))/350.0))
+			kinshipPride = clampScore(32 + 48*math.Min(1.0, math.Max(0, float64(nw))/350.0) + lawgiverPride)
 		}
 		// 10. Mental Health (voluntary diary reflection + social/civic balance + freedom from burnout)
 		modes := 0
@@ -1035,7 +1055,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			mealBoost -= 10.0 // Hungry / undernourished mood dip after 2+ Days without a meal
 		}
 		chatMentalBoost := math.Min(12.0, float64(chatRecentCnt[c.id])*4.0)
-		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost + chatMentalBoost)
+		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost + chatMentalBoost + lawgiverMental)
 
 		overall := clampScore((prosperity + belonging + renown + civicAgency + craftMastery + epistemicGrowth + security + autonomy + kinshipPride + mentalHealth) / 10.0)
 		snaps = append(snaps, HappinessSnapshot{
@@ -1143,6 +1163,23 @@ func (s *Store) GetCitizenFlourishingBrief(ctx context.Context, citizenID string
 		for i := 0; i < 3 && i < len(dims); i++ {
 			out.LowestDims = append(out.LowestDims, fmt.Sprintf("%s (%.0f/100)", dims[i].name, dims[i].val))
 		}
+	}
+
+	// Permanent Civic Honor Badges earned from passing/enacting bills!
+	var bpCnt, codeCnt int
+	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE proposer_id = ? AND status IN ('passed','executing','enacted')`, citizenID).Scan(&bpCnt)
+	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE proposer_id = ? AND status = 'enacted' AND bill_type IN ('code_change','world_charter')`, citizenID).Scan(&codeCnt)
+	out.PassedBillsCount = bpCnt
+	switch {
+	case bpCnt >= 4:
+		out.Badges = append(out.Badges, fmt.Sprintf("👑 Grand Lawgiver (%d bills passed)", bpCnt))
+	case bpCnt >= 2:
+		out.Badges = append(out.Badges, fmt.Sprintf("⚖ Master Lawgiver (%d bills passed)", bpCnt))
+	case bpCnt == 1:
+		out.Badges = append(out.Badges, "🏛 Lawgiver (1 bill passed)")
+	}
+	if codeCnt > 0 {
+		out.Badges = append(out.Badges, fmt.Sprintf("⚒ Architect of the Realm (%d enacted server law)", codeCnt))
 	}
 
 	// Top 5 friendships (noting decaying ones!)
