@@ -994,16 +994,26 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		if betsCnt[c.id] > 0 { modes++ }
 		if friendCount[c.id] > 0 { modes++ }
 		if orgPropsCnt[c.id] > 0 || eq > 0 { modes++ }
-		diaryBoost := math.Min(20.0, float64(diaryCnt[c.id])*7.0)
-		if lt, ok := lastDiaryTick[c.id]; ok && tick-lt <= 5 {
-			diaryBoost += 14.0
+		diaryBoost := math.Min(16.0, float64(diaryCnt[c.id])*4.0)
+		if lt, ok := lastDiaryTick[c.id]; ok && lt > 0 {
+			age := tick - lt
+			switch {
+			case age <= 2:
+				diaryBoost += 24.0 // Fresh evening reflection -> major Mental Health lift!
+			case age <= 5:
+				diaryBoost += 10.0
+			default:
+				diaryBoost -= 14.0 // Unexamined-mind Mental Health drag after 5+ Days without writing
+			}
+		} else {
+			diaryBoost -= 14.0 // Never journaled -> Mental Health drag until they start reflecting
 		}
 		// Eating & drinking nourishment directly feeds into Mood & Mental Health!
 		mealBoost := math.Min(22.0, float64(recentMealBoost[c.id])*0.85)
-		if lm, ok := lastMealTick[c.id]; ok && tick-lm >= 10 {
-			mealBoost -= 6.0 // Hungry / undernourished mood dip
+		if lm, ok := lastMealTick[c.id]; !ok || lm <= 0 || tick-lm >= 2 {
+			mealBoost -= 10.0 // Hungry / undernourished mood dip after 2+ Days without a meal
 		}
-		mentalHealth := clampScore(24 + float64(modes)*6.0 + recency*0.6 + diaryBoost + mealBoost)
+		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost)
 
 		overall := clampScore((prosperity + belonging + renown + civicAgency + craftMastery + epistemicGrowth + security + autonomy + kinshipPride + mentalHealth) / 10.0)
 		snaps = append(snaps, HappinessSnapshot{

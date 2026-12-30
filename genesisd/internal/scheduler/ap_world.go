@@ -20,6 +20,7 @@ type daySession struct {
 	visitedMarket     bool
 	visitedDock       bool
 	peerReviewedToday bool
+	wroteDiaryToday   bool
 	cloudCoverPct     int
 }
 
@@ -51,6 +52,9 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 	switch a {
 	case "", "noop", "eat_pack":
 		return 0, nil
+	case "write_diary":
+		// Evening diary reflection is 0 AP (free once per Day!) to strongly reward candid journaling!
+		return 0, func() { sess.wroteDiaryToday = true }
 
 	// Travel-once venues (1 AP travel, 0 AP per transaction!)
 	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion":
@@ -72,7 +76,7 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 	// 1 AP quick civic, social, backroom, land & journal actions
 	case "send_dm", "pay_citizen", "org_transfer", "set_opinion", "endorse_argument",
 		"read_charter", "read_bill", "search_archives", "rag_search",
-		"write_diary", "update_journal", "update_worldview", "update_working_memory",
+		"update_journal", "update_worldview", "update_working_memory",
 		"set_land_terms", "lease_land", "buy_land", "post_errand", "attend_party",
 		"skin_game", "buy_ad", "crowdfund_bill", "request_extension", "withdraw_bill":
 		return 1, nil

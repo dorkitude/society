@@ -1392,6 +1392,24 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		fmt.Fprintf(&personalWorldBuf, "YOUR LEASED FARM PARCELS: %s\n", strings.Join(lParts, "; "))
 	}
 
+	// Check how recently citizen wrote a personal diary entry so they know the exact Mental Health rule!
+	var diaryCheck struct {
+		Entries []struct {
+			Tick int64 `json:"tick"`
+		} `json:"entries"`
+	}
+	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/diary", nil, &diaryCheck)
+	if len(diaryCheck.Entries) == 0 {
+		personalWorldBuf.WriteString("PERSONAL DIARY RULE (0 AP — FREE ONCE/DAY!): You have 0 diary entries, causing a -14 Mental Health drag! Writing a candid private diary entry (`write_diary`, 0 AP!) gives +24 Mental Health (fresh 2 Days) and feeds your night dreams.\n")
+	} else {
+		dAge := tick - diaryCheck.Entries[0].Tick
+		if dAge >= 3 {
+			fmt.Fprintf(&personalWorldBuf, "PERSONAL DIARY RULE (0 AP — FREE ONCE/DAY!): Last diary entry was %d Days ago — Mental Health drops (-14 drag after 5 Days). Writing a fresh `write_diary` costs 0 AP, grants +24 Mental Health, and shapes your dreams!\n", dAge)
+		} else {
+			fmt.Fprintf(&personalWorldBuf, "Personal Diary: %d entries (last written %d Day(s) ago — +24 Mental Health active! `write_diary` is 0 AP once/Day).\n", len(diaryCheck.Entries), dAge)
+		}
+	}
+
 	socName := strings.TrimSpace(r.cfg.SocietyName)
 	if socName == "" {
 		socName = "the Republic"
@@ -1479,8 +1497,11 @@ You have **%d Action Points (AP)** today! Spend them across an ordered multi-act
 		if aName == "" || aName == "noop" {
 			continue
 		}
-		// Cap peer reviews to 1 per citizen per Day so peer-review bounties don't monopolize all 8 AP!
+		// Cap peer reviews to 1/day and free diary reflections to 1/day!
 		if aName == "review_scroll" && sess.peerReviewedToday {
+			continue
+		}
+		if aName == "write_diary" && sess.wroteDiaryToday {
 			continue
 		}
 		cost, markVenue := actionAPCost(act, sess)
@@ -2569,7 +2590,8 @@ Respond ONLY with strict JSON containing an ordered Day Plan of actions fitting 
 {"actions": [ ... ]}
 
 ACTION MENU & AP COSTS:
-[0 AP — Instant]
+[0 AP — Instant & Free Daily Reflection]
+- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary|scheming","title":"...","body":"..."}  (FREE 0 AP once/Day! Major +24 Mental Health boost; skipping 5+ Days causes -14 drag; your Dream-Weaver builds your night dreams from your 2 most recent diary entries!)
 - {"action":"eat_pack","item_code":"optional-food-code","companion_id":"optional"}  (Eat food from your backpack — 0 AP!)
 - Extra purchases at NPC Shops, Farmers'/Craft Market, or Merchant Ship Dock AFTER paying the 1 AP travel fee once today cost 0 AP!
 
@@ -2588,7 +2610,6 @@ ACTION MENU & AP COSTS:
 - {"action":"set_opinion","bill_id":"...","stance":"support|oppose|defer|undecided","crux_condition":"...","triggering_node_id":"...","rationale":"...","crux_satisfied":true}
 - {"action":"endorse_argument","node_id":"..."}
 - {"action":"read_charter","bill_id":"..."} | {"action":"search_archives","query":"..."}
-- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary","title":"...","body":"..."}
 - {"action":"update_journal","page":"world_model|todo","content":"..."}
 - {"action":"set_land_terms","parcel_id":"...","rent_per_day":5,"for_sale":true,"sale_price":140} | {"action":"lease_land","parcel_id":"..."} | {"action":"buy_land","parcel_id":"..."}
 - {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4} | {"action":"crowdfund_bill","bill_id":"...","amount":20}
