@@ -85,7 +85,7 @@ var defaultNPCShopCatalog = []NPCShopItem{
 	{Code: "silver_tongue", ShopName: "Silver-Flask Apothecary", Name: "Velvet Absinthe (Silver-Tongue)", Category: "elixir", BasePrice: 14, CurrentPrice: 14, DailyRestock: 4, StockRemaining: 4},
 	{Code: "iron_nerve", ShopName: "Silver-Flask Apothecary", Name: "Iron-Nerve Tonic (Black Tea)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
 	{Code: "psychedelic_elixir", ShopName: "Silver-Flask Apothecary", Name: "Astral Lotus (Psychedelic Elixir)", Category: "elixir", BasePrice: 22, CurrentPrice: 22, DailyRestock: 3, StockRemaining: 3},
-	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion (Elixir of Insight)", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
+	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
 	{Code: "hyper_elixir", ShopName: "Silver-Flask Apothecary", Name: "Hyper Elixir (+4 Action Points)", Category: "elixir", BasePrice: 65, CurrentPrice: 65, DailyRestock: 2, StockRemaining: 2},
 	{Code: "gene_elixir_focus", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Focus (+1 permanent stat & Tier-1 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 220, CurrentPrice: 220, DailyRestock: 1, StockRemaining: 1},
 	{Code: "gene_elixir_apex", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Apex (+1 to 3 permanent stats & Tier-2 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 450, CurrentPrice: 450, DailyRestock: 1, StockRemaining: 1},
@@ -322,7 +322,11 @@ func (s *Store) RestockAndRepriceNPCShops(ctx context.Context, tick int64) (int,
 			case ratio < 0.25 && it.CurrentPrice > it.BasePrice/2:
 				newPrice = math.Floor(newPrice * 0.90) // Weak demand -> markdown toward floor
 			}
-			minP := math.Max(1.0, math.Round(float64(it.BasePrice)*0.5))
+			minMult := 0.5
+			if it.Category == "gene_elixir" || it.Category == "upgrade" || it.Category == "curio_box" || it.Category == "treasure_map" {
+				minMult = 0.85 // Prestige elixirs, permanent upgrades, curio boxes & maps keep firm price floors!
+			}
+			minP := math.Max(1.0, math.Round(float64(it.BasePrice)*minMult))
 			maxP := math.Max(minP+1, math.Round(float64(it.BasePrice)*3.0))
 			finalP := int64(math.Round(math.Max(minP, math.Min(maxP, newPrice))))
 			if finalP < 1 {

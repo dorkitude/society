@@ -58,7 +58,7 @@ Should citizens start equal, or born into unequal wealth tiers and landed estate
 
 ## Decision 4: Procedural Seasonal Climate Biome
 
-Each society's in-world *High Spire Sky-Watch* runs a **100% deterministic, offline procedural seasonal climate model** (seeded multi-state Markov weather fronts, synoptic barometric pressure, and AR(1) temperature curves) so simulated Days can advance at any speed without ever outrunning real-world weather feeds.
+Each society's in-world *Weather Tower* runs a **100% deterministic, offline procedural seasonal climate model** (seeded multi-state Markov weather fronts, synoptic barometric pressure, and AR(1) temperature curves) so simulated Days can advance at any speed without ever outrunning real-world weather feeds.
 
 - **Why it matters:** Multi-day weather fronts, seasonal temperature swings, snowfall, and post-rain *Ripe Wild Blooms* create genuine uncertainty—citizens who build prediction markets, agricultural schedules, forward-booked tool rentals, or Sky-Seer newsletters have authentic meteorological patterns to forecast and bet on!
 - **Options (`--climate`):**
@@ -93,7 +93,7 @@ Each society's in-world *High Spire Sky-Watch* runs a **100% deterministic, offl
 All model IDs live in `data/<slug>/config.json` and can be changed any time:
 
 1. **Base Citizen Model (`base_citizen_model`):** Fast, low-cost serverless model used for routine citizen wakes and neutral Dream-Weaver turns.
-2. **Genius Potion Frontier Model (`elixir_smart_model`):** When a citizen buys an *Elixir of Insight* (Genius Potion, doubling their effective `INT`), `genesisd` transparently upgrades their next 2 wakes to this stronger frontier reasoning model.
+2. **Genius Potion Frontier Model (`elixir_smart_model`):** When a citizen buys a *Genius Potion* (doubling their effective `INT`), `genesisd` transparently upgrades their next 2 wakes to this stronger frontier reasoning model.
 3. **Dual-Model Infrastructure Contractors (`contractor_kimi_model` & `contractor_glm_model`):**
    - Whenever citizens pass an executable `world_charter` (`code_change`) bill by 75% supermajority, `genesisd` wakes two non-voting coding contractors from different model families in an isolated Git worktree.
    - One drafts the Go code + unit tests strictly inside `laws/`, the other reviews it, both must vote `"merge"`, `go test` must pass with stripped secrets, and `genesisd` automatically rolls back if `/healthz` fails.

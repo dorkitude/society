@@ -35,7 +35,7 @@ var StatRubric = map[string]StatDefinition{
 		Key:         "INT",
 		Name:        "Intelligence",
 		ShortDesc:   "Analytical rigor, formal logic, mathematical modeling, and systems architecture.",
-		BuffExample: "Genius Potion (Elixir of Insight) doubles effective INT for a Day (up to 40), backed under the hood by a frontier-model reasoning turn.",
+		BuffExample: "Genius Potion doubles effective INT for a Day (up to 40), backed under the hood by a frontier-model reasoning turn.",
 		Tiers: []StatTier{
 			{Min: 0, Max: 3, Label: "Deficient", Summary: "Struggles with basic arithmetic or multi-step reasoning.", Example: "Confuses revenue with profit and cannot follow simple quorum math."},
 			{Min: 4, Max: 6, Label: "Weak", Summary: "Grasps concrete slogans but misses abstract causal chains.", Example: "Votes on vibes or headlines; struggles to verify a funding table."},
@@ -92,7 +92,7 @@ var StatRubric = map[string]StatDefinition{
 		Key:         "PER",
 		Name:        "Perception",
 		ShortDesc:   "Noticing hidden loopholes, detecting spin, reading incentives, and forensic sharpness.",
-		BuffExample: "Phial of Far-Sight / Scrying Lenses push PER past 20 during audits and investigations.",
+		BuffExample: "Scout's Potion / Viewing Lenses push PER past 20 during audits and investigations.",
 		Tiers: []StatTier{
 			{Min: 0, Max: 3, Label: "Deficient", Summary: "Oblivious to subtext, scams, or glaring omissions.", Example: "Signs predatory contracts or misses an obvious missing funding line."},
 			{Min: 4, Max: 6, Label: "Weak", Summary: "Takes claims at face value; easily distracted by surface rhetoric.", Example: "Believes inflated market hype without checking the underlying pool odds."},
@@ -100,7 +100,7 @@ var StatRubric = map[string]StatDefinition{
 			{Min: 10, Max: 11, Label: "Baseline", Summary: "Normal civic attentiveness and healthy skepticism.", Example: "Notices when a bill lacks a sunset clause or clear sponsor."},
 			{Min: 12, Max: 14, Label: "Skilled", Summary: "Observant investigator who tracks incentives behind public claims.", Example: "Spots conflicts of interest between a bill's proposer and a House vault."},
 			{Min: 15, Max: 16, Label: "Exceptional", Summary: "Forensic eye for edge cases, wash trading, and buried riders.", Example: "Catches a 3-line escrow loophole or mispriced weather market before anyone else."},
-			{Min: 17, Max: 18, Label: "Virtuoso", Summary: "Razor-sharp detective instinct; sees the unstated motive immediately.", Example: "Exposes a quiet coalition squeeze or subtle statistical bias in a single Con-Brief."},
+			{Min: 17, Max: 18, Label: "Virtuoso", Summary: "Razor-sharp detective instinct; sees the unstated motive immediately.", Example: "Exposes a quiet coalition squeeze or subtle statistical bias in a single Opposition Audit."},
 			{Min: 19, Max: 20, Label: "Apex Mortal", Summary: "Uncanny forensic sight across complex social and economic systems.", Example: "Reads raw ledger patterns like a storybook; spots systemic fragility 30 Days before collapse."},
 			{Min: 21, Max: 25, Label: "Enhanced (Buffed)", IsOvercap: true, Summary: "Far-Sight enhanced scrutiny across noisy archives.", Example: "Cross-correlates scattered scrolls, votes, and ledger flows effortlessly."},
 			{Min: 26, Max: 32, Label: "Transcendent (Overcap)", IsOvercap: true, Summary: "Near-X-ray visibility into institutional mechanics and hidden agendas.", Example: "Deconstructs multi-actor arbitrage rings or covert lobbying patterns in real time."},
@@ -137,7 +137,7 @@ var StatRubric = map[string]StatDefinition{
 			{Min: 7, Max: 9, Label: "Below Average", Summary: "Holds convictions privately but hesitates to dissent publicly.", Example: "Defers rather than casting a lonely NO vote."},
 			{Min: 10, Max: 11, Label: "Baseline", Summary: "Ordinary backbone; defends core interests unless heavily pressured.", Example: "Votes independently on routine bills, cautious on major faction clashes."},
 			{Min: 12, Max: 14, Label: "Skilled", Summary: "Self-directed and principled; resists peer pressure cleanly.", Example: "Publishes honest negative peer reviews even for wealthy Patrician authors."},
-			{Min: 15, Max: 16, Label: "Exceptional", Summary: "Formidable spine; unintimidated by majorities or powerful Houses.", Example: "Files a blistering Con-Brief against a 90%-popular vanity bill and stands firm."},
+			{Min: 15, Max: 16, Label: "Exceptional", Summary: "Formidable spine; unintimidated by majorities or powerful Houses.", Example: "Files a blistering Opposition Audit against a 90%-popular vanity proposal and stands firm."},
 			{Min: 17, Max: 18, Label: "Virtuoso", Summary: "Indomitable resolve; bends neither to threats nor flattery.", Example: "Will cast the sole dissenting vote on principle—or force an entire faction to confront truth."},
 			{Min: 19, Max: 20, Label: "Apex Mortal", Summary: "Unmovable iron will — noble or ruthless depending on Empathy.", Example: "Zero susceptibility to coercion; pursues core mission relentlessly regardless of personal cost."},
 			{Min: 21, Max: 25, Label: "Enhanced (Buffed)", IsOvercap: true, Summary: "Steeled focus impervious to rhetorical noise or panic.", Example: "Holds steady through market crashes and faction stampedes without flinching."},
@@ -362,7 +362,7 @@ func RenderStatsAndPersonalityMD(g models.Genome) string {
 	}
 	geniusINT := g.Stats.INT * 2
 	geniusTier := DescribeStatTier("INT", geniusINT)
-	fmt.Fprintf(&b, "- **Overcap Buff Potential (Genius Potion / Elixir of Insight = 2× INT):** If I drink an Elixir of Insight, my INT surges from **%d → %d [%s]** — %s\n",
+	fmt.Fprintf(&b, "- **Overcap Buff Potential (Genius Potion = 2× INT):** If I drink a Genius Potion, my INT surges from **%d → %d [%s]** — %s\n",
 		g.Stats.INT, geniusINT, geniusTier.Label, geniusTier.Example)
 
 	b.WriteString("\n## My Personality Profile (MBTI Type-2 · DISC · Big Five)\n")

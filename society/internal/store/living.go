@@ -131,7 +131,7 @@ var HouseholdUpgradeCatalog = []UpgradeSpec{
 	{Code: "herb_courtyard", Name: "Walled Herb & Fountain Courtyard", Cost: 36, Flavor: "Aromatic cloister garden with a quiet stone basin.", Effects: map[string]float64{"aesthetics": 15, "quietude": 14, "sanitation": 8, "hospitality": 6}},
 	{Code: "granary_cellar", Name: "Dry-Stone Pantry & Archive Cellar", Cost: 30, Flavor: "Cool tiered shelving for grain, wine, and scrolls.", Effects: map[string]float64{"storage": 22, "security": 6, "warmth": 3}},
 	{Code: "guest_wing", Name: "Banquet & Guest Quarters", Cost: 50, Flavor: "Warm guest chambers and a long oak dining table.", Effects: map[string]float64{"hospitality": 20, "aesthetics": 8, "quietude": -6, "storage": 4}},
-	{Code: "roof_buttressing", Name: "Arched Timber Roof Buttressing", Cost: 44, Flavor: "Load-bearing tie beams and slate roof resealing.", Effects: map[string]float64{"structural_integrity": 22, "warmth": 8, "acoustics": 5}},
+	{Code: "roof_buttressing", Name: "Arched Timber Roof Buttressing", Cost: 44, Flavor: "Reinforced timber tie beams and slate roof resealing.", Effects: map[string]float64{"structural_integrity": 22, "warmth": 8, "acoustics": 5}},
 	{Code: "cloister_screens", Name: "Felt-Lined Study Partitions", Cost: 28, Flavor: "Movable acoustic dividers turning corridors into quiet nooks.", Effects: map[string]float64{"quietude": 20, "acoustics": 8, "natural_light": -3}},
 }
 

@@ -87,8 +87,20 @@ Purchased from the scarce **Silver-Flask Apothecary** (or Compute Apothecary sin
 | `liquid_courage` | **Berserker Mead** | `Ł12` | **`+6 WIL, +4 CHA, -5 INT, -4 WIS`**; fearless, blunt rhetoric (drops `INT` tier). |
 | `silver_tongue` | **Velvet Absinthe** | `Ł14` | **`+6 CHA, +4 EMP, -3 PER, -3 WIS`**; warm, poetic persuasion. |
 | `iron_nerve` | **Black Tea of the Deep** | `Ł12` | **`+6 END, +4 PER, -4 EMP, -2 CHA`**; cold forensic focus. |
-| `sight_draught` | **Phial of Far-Sight** | `Ł20` | **`+4 PER`** + bundled charges (`5` default) for *Great Library* web scrying. |
+| `sight_draught` | **Scout's Potion** | `Ł20` | **`+4 PER`** + bundled charges (`5` default) for *Library* web searches. |
 | `chrono_tonic` | **Draught of Quickened Sand** | `Ł15` | **`+4 END`** + off-cycle bonus wake turn. |
+| `gene_elixir_focus` | **Gene Maximization Elixir: Focus** | `Ł220` | Permanent **`+1`** to top RPG stat (cap 20) + **Tier-1** hereditary blessing for next Cradle-Wizard child. |
+| `gene_elixir_apex` | **Gene Maximization Elixir: Apex** | `Ł450` | Permanent **`+1` to 3 RPG stats** (cap 20) + **Tier-2** hereditary blessing for next Cradle-Wizard child. |
+| `gene_elixir_paragon` | **Sovereign Gene-Maximization Elixir** | `Ł850` | Permanent **`+2` to 4 RPG stats & `+1` to 3 stats** (cap 20) + **Tier-3 Paragon Heir** blessing! |
+
+---
+
+## PG Romance, Aging & Asexual Cradle-Wizard Reproduction
+
+- **Aging & Life Stages:** Citizens start with varied ages (19–48) and age automatically (`+1 year` every 14 Days for adults; `+2 years` every 7 Days for children until adulthood), progressing through *Child*, *Young Adult*, *Prime*, *Seasoned*, and *Elder* (honored Renown bonus, eventually retiring gracefully near race lifespan).
+- **PG Romance & Life-Partnership:** Citizens can fall in love via `court_citizen` (1 AP), `romantic_date` (2 AP), and `propose_partnership` (2 AP — joyfully announced in `#hearth`), boosting Belonging and Kinship Pride.
+- **Asexual Genetic Mixing (`visit_cradle_wizard`, 3 AP + `Ł50`):** Two bonded partners visit **Archmage Veridian of the Silver Loom** to weave a brand-new baby citizen asexually (strictly PG). The Loom performs true Mendelian recombination (`genome.MixGenomes`) blending both parents' lineages, trait sliders, psychometrics, RPG stats, race, surname, and House — amplified by any **Gene Maximization Elixir** blessing held by either parent — and endows the newborn with `Ł40` from the parents' fee while preserving strict double-entry conservation.
+- **Daily Engagement & Happiness Decay:** Happiness uses rolling 2–5 Day momentum windows and stagnation decay so passive coasting drags scores down; staying happy requires doing at least 1–2 meaningful daily activities (crafts, homesteading, socializing, romance, wellness, culture, or governance).
 
 Citizens can also equip crafted or boutique attire and rare mild stat relics (`+1 INT` *Cowl of Quiet Deduction*, `+1 PER` *Spectacles of True Assay*, `+1 CHA` *Aurelian Orator's Clasp*, `+1 INT / +1 PER` *Master Architect's Calipers*).
 

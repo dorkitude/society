@@ -159,7 +159,7 @@ func seedInitialSociety(ctx context.Context, st *store.Store, pool, societyName 
 		Scope:   models.RAGScopePublic,
 		DocType: models.RAGDocBill,
 		Title:   fmt.Sprintf("Founding Constitution of %s", societyName),
-		Content: fmt.Sprintf("%s is a direct Town Hall constitutional republic governed by a 75%% supermajority (20%% quorum; DEFER excluded), mandatory Devil's Advocate Con-Briefs, falsifiable Crux Locks, zero-leak double-entry Lumens, 10-dimension Happiness, 1:1 Friendships, and opaque 10-dimension Households. All institutional innovations (corporations, markets, chatrooms, newspapers, juries) must emerge from the citizenry.", societyName),
+		Content: fmt.Sprintf("%s is a direct Town Hall republic governed by a 75%% supermajority (20%% quorum; DEFER excluded), mandatory Opposition Audits, Mind-Change Tests, zero-leak double-entry Lumens, 10-dimension Happiness, 1:1 Friendships, and opaque 10-dimension Households. Accepted World-Spell Proposals are cast by paid Visiting Wizards to reshape the realm's rules.", societyName),
 		Tags:    "constitution,rules,voting,quorum,treasury,crux",
 		Tick:    0,
 	})

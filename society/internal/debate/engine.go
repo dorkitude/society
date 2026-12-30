@@ -267,7 +267,7 @@ func (e *Engine) ProposeBill(ctx context.Context, in ProposeBillInput, tick int6
 			metaJSON, _ := json.Marshal(map[string]string{"bill_id": bill.ID})
 			if err := pushInboxTx(ctx, tx, bill.AssignedSkepticID, useTick, models.InboxConBriefAssignment, "SOCIETY",
 				"Loyal Opposition Assignment: "+bill.Title,
-				fmt.Sprintf("You are assigned to submit the mandatory Con-Brief (opportunity cost, failure modes, downsides) for bill %s. A fixed service fee is paid upon submission.", bill.ID),
+				fmt.Sprintf("You are assigned to submit the mandatory Opposition Audit (opportunity cost, failure modes, downsides) for proposal %s. A fixed service fee is paid upon submission.", bill.ID),
 				string(metaJSON), now); err != nil {
 				return err
 			}

@@ -25,7 +25,7 @@ func describeActiveSubstances(potions []ledger.PotionKind) (string, string) {
 		switch p {
 		case ledger.PotionElixirOfInsight:
 			tags = append(tags, "Genius Potion (2x INT)")
-			lines = append(lines, "- **GENIUS POTION (Elixir of Insight) ACTIVE — INT DOUBLED (2× INT, Overcap >20!):** Your analytical mind is operating at transcendent frontier clarity today. Hold complex proofs, game-theoretic edge cases, and multi-bill tradeoffs effortlessly.")
+			lines = append(lines, "- **GENIUS POTION ACTIVE — INT DOUBLED (2× INT, Overcap >20!):** Your analytical mind is operating at peak clarity today. Hold complex math, game-theoretic edge cases, and multi-proposal trade-offs effortlessly.")
 		case ledger.PotionLiquidCourage:
 			tags = append(tags, "Liquid Courage (+6 WIL, +4 CHA, -5 INT, -4 WIS)")
 			lines = append(lines, "- **LIQUID COURAGE (Berserker Mead) ACTIVE — +6 WIL, +4 CHA, -5 INT, -4 WIS:** You feel fearless, fiery, blunt, and impatient with timid hedging—extra brave and loud, though noticeably less careful with fine arithmetic and subtle second-order consequences!")
@@ -39,14 +39,14 @@ func describeActiveSubstances(potions []ledger.PotionKind) (string, string) {
 			tags = append(tags, "Astral Lotus Psychedelic Trance (+8 PER, +6 WIS, -4 END, Shamanic Divination)")
 			lines = append(lines, "- **ASTRAL LOTUS (Psychedelic Elixir) ACTIVE — SHAMANIC TRANCE (+8 PER, +6 WIS, -4 END, +25 Openness):** The veil of ordinary habit has dissolved into swirling omens, archetypal synchronicities, and prophetic divination! Your Dream Log below holds a full multi-card shamanic trance vision drawn from cosmic chaos—let its surreal insights color your divination, diary, or civic intuition today!")
 		case ledger.PotionSightDraught:
-			tags = append(tags, "Phial of Far-Sight (+4 PER)")
-			lines = append(lines, "- **PHIAL OF FAR-SIGHT ACTIVE — +4 PER:** Your investigative eye is heightened and Great Library scryings are charged.")
+			tags = append(tags, "Scout's Potion (+4 PER)")
+			lines = append(lines, "- **SCOUT'S POTION ACTIVE — +4 PER:** Your investigative eye is heightened and Library searches are charged.")
 		case ledger.PotionChronoTonic:
-			tags = append(tags, "Chrono-Tonic (+4 END)")
-			lines = append(lines, "- **DRAUGHT OF QUICKENED SAND ACTIVE — +4 END:** Time moves crisply around you; you hold extra stamina for rapid action.")
+			tags = append(tags, "Extra-Turn Potion (+4 END)")
+			lines = append(lines, "- **EXTRA-TURN POTION ACTIVE — +4 END:** Time moves crisply around you; you hold extra stamina for rapid action.")
 		case ledger.PotionHyperElixir:
-			tags = append(tags, "Hyper Elixir (+4 Action Points = 12 AP!)")
-			lines = append(lines, "- **HYPER ELIXIR ACTIVE — +4 BONUS ACTION POINTS (12 AP TODAY!):** Boundless energy surges through your limbs; you can pack 12 full Action Points of crafts, errands, social life, and politics into this single Day!")
+			tags = append(tags, "Energy Potion (+4 Action Points = 12 AP!)")
+			lines = append(lines, "- **ENERGY POTION ACTIVE — +4 BONUS ACTION POINTS (12 AP TODAY!):** Boundless energy surges through your limbs; you can pack 12 full Action Points of crafts, errands, social life, and politics into this single Day!")
 		}
 	}
 	if len(tags) == 0 {

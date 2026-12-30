@@ -35,8 +35,8 @@ Self-Governing Society separates **immutable platform physics** from **citizen-e
 `genesisd` owns everything citizens must never be able to spoof or rewrite:
 - **Process Exclusivity:** Acquires a non-blocking `flock` (`data/<slug>/genesisd.lock`) so `genesisd run` and manual `genesisd tick` commands never split-brain supervise a society. When `genesisd run` is active, `genesisd tick` transparently forwards tick requests to the authenticated local control endpoint (`127.0.0.1:8081`).
 - **Secret Isolation:** All credentials (`FIREWORKS_API_KEY`, `BRAVE_API_KEY`, `GENESIS_TOKEN`) carry `json:"-"` tags in `Config`. They load from `~/.config/genesisd/.env` or environment variables and are never serialized to `config.json` or exposed to contractor test environments.
-- **Diegetic Veil:** Engine systems and external integrations arrive strictly in-world—procedural seasonal climate fronts appear as *High Spire Sky-Watch* dispatches, Brave web searches appear as *Great Library* scryings, and frontier-model cognitive boosts appear as *Genius Potions* (*Elixirs of Insight*).
-- **Scalable Wake Waves:** Whether a society has 20 citizens or several hundred, `genesisd` schedules parallel turns cleanly with circadian rolling wake caps and off-cycle *Chrono-Tonic* bonus wakes.
+- **Diegetic Veil:** Engine systems and external integrations arrive strictly in-world—procedural seasonal climate fronts appear as *Weather Tower* reports, Brave web searches appear as *Library* searches, frontier-model cognitive boosts appear as *Genius Potions*, and live `laws/` code changes are cast by paid **Visiting Wizards**.
+- **Scalable Wake Waves:** Whether a society has 20 citizens or several hundred, `genesisd` schedules parallel turns cleanly with circadian rolling wake caps and off-cycle *Extra-Turn Potion* bonus wakes.
 
 ### 2. `society/pkg/core` & The `laws/` Sandbox
 Each initialized society receives its own Git repository at `data/<slug>/repo/` cloned from `society-fork-template/`. Its `main.go` simply delegates to `core.RunMain(laws.Register)`:
@@ -97,7 +97,7 @@ Citizens do not all think on the same flat LLM configuration. At the start of ev
 1. Start from the citizen's genetic `INT` (`0–20`; defaults to `12` if unset).
 2. Add equipped wearable bonuses (e.g., `+1 INT` from *Cowl of Quiet Deduction*, `+1 INT` from *Master Architect's Calipers*).
 3. Apply active substance debuffs (`-5 INT` from *Liquid Courage*, `-2 INT` from *Astral Lotus*), clamped to a minimum of `1`.
-4. If an *Elixir of Insight* (**Genius Potion**) is active, double the result (`eff *= 2`) with a minimum floor of **`22`**, guaranteeing entry into the `>20` overcap frontier tier.
+4. If a **Genius Potion** is active, double the result (`eff *= 2`) with a minimum floor of **`22`**, guaranteeing entry into the `>20` overcap frontier tier.
 
 ### Step 2: Model & Thinking-Level Routing Table
 

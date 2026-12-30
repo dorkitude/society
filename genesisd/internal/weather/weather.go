@@ -81,7 +81,7 @@ func (o Observation) FormatForSociety() string {
 	return o.FormatForTick(o.Day)
 }
 
-// FormatForTick renders the society's High Spire Sky-Watch for a single Day with clear/rainy classification.
+// FormatForTick renders the society's Weather Tower report for a single Day with clear/rainy classification.
 func (o Observation) FormatForTick(day int64) string {
 	forageNote := "CLEAR DAY — Wild Foraging OPEN"
 	if !o.IsClearDay() {
@@ -92,7 +92,7 @@ func (o Observation) FormatForTick(day int64) string {
 		pressureNote = fmt.Sprintf(" | Barometer: %.0f hPa", o.PressureHPa)
 	}
 	return fmt.Sprintf(
-		"High Spire Sky-Watch [Day %d]: %.1f°F (low %.1f°F / high %.1f°F), %s [%s] | Cloud cover: %d%% | Wind: %.1f mph | Rain: %.2f in%s",
+		"Weather Tower [Day %d]: %.1f°F (low %.1f°F / high %.1f°F), %s [%s] | Cloud cover: %d%% | Wind: %.1f mph | Rain: %.2f in%s",
 		day, o.TempF, o.DailyLowF, o.DailyHighF, o.Condition, forageNote, o.CloudCoverPct, o.WindMPH, math.Max(o.PrecipIn, o.DailyPrecipSumIn), pressureNote,
 	)
 }
@@ -112,7 +112,7 @@ func FormatForDayWithOutlook(day int64, today, prev, plus1, plus2 Observation) s
 	}
 
 	// Deterministic noisy barometer outlook for T+1 (~78% accurate) and T+2 (~66% accurate)
-	b.WriteString("\n  * HIGH SPIRE BAROMETER OUTLOOK (uncertain weathercraft — NOT guaranteed!):")
+	b.WriteString("\n  * WEATHER TOWER BAROMETER OUTLOOK (uncertain forecast — NOT guaranteed!):")
 	for _, step := range []struct {
 		offset int64
 		obs    Observation

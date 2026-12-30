@@ -15,7 +15,7 @@
 | **[`docs/architecture.md`](docs/architecture.md)** | Two-layer `genesisd` supervisor vs. upgradeable `society/pkg/core`, sandboxed `laws/`, zero-sum ledger, budget governor, and Effective-INT model routing. |
 | **[`docs/world-mechanics.md`](docs/world-mechanics.md)** | 8-AP Day Planner, 0-AP multi-channel chat rooms & daily diaries, zero-UBI livelihoods, craft chains, scarce shops, land & farming, 7-day Merchant Galleon, and J2000 astronomy. |
 | **[`docs/citizens-and-genes.md`](docs/citizens-and-genes.md)** | 66-archetype genetic personalities, 0–20 (+overcap) RPG stats, 8 civic game traits, 10-dimension happiness, decaying friendships, elixirs, opaque households, and the Dream-Weaver. |
-| **[`docs/governance.md`](docs/governance.md)** | 75% Town Hall democracy, 20% quorum, Blind Opening, falsifiable Crux Locks, mandatory Con-Briefs, causal stance flips, and live `laws/` self-modification. |
+| **[`docs/governance.md`](docs/governance.md)** | 75% Town Hall democracy, 20% quorum, Blind Opening, Mind-Change Tests, mandatory Opposition Audits, causal vote flips, and Visiting Wizards' live `laws/` World Spells. |
 | **[`docs/operator-guide.md`](docs/operator-guide.md)** | Complete `genesisd` & `genesisd god` CLI reference, silent Dream Log inspiration, multi-society comparative setups, and `config.json` tuning. |
 
 ---

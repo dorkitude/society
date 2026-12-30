@@ -20,6 +20,7 @@ import (
 func main() {
 	dbPath := flag.String("db", "", "path to society.db to enrich")
 	rubricOut := flag.String("rubric-out", "", "path to write canonical rubric_and_genepool.json")
+	soulsOnly := flag.Bool("souls-only", false, "only regenerate soul_md without modifying existing lineages or stats")
 	flag.Parse()
 
 	if *rubricOut != "" {
@@ -91,7 +92,7 @@ func main() {
 		// Keep Founding 10 (idx < 10) exact lineages; for citizens 11..250, deterministically weave in
 		// one of our 18 new philosophers & moral thinkers on ~60% of citizens (if not already present)
 		// so the expanded 36-thinker philosophical pool is richly represented across the republic!
-		if g.Pool == "philosopher" && idx >= 10 && len(g.Lineage) < 3 && crng.Float64() < 0.65 {
+		if !*soulsOnly && g.Pool == "philosopher" && idx >= 10 && len(g.Lineage) < 3 && crng.Float64() < 0.65 {
 			pick := newPhilosophers[(idx+int(crng.IntN(len(newPhilosophers))))%len(newPhilosophers)]
 			already := false
 			for _, lw := range g.Lineage {
@@ -128,14 +129,16 @@ func main() {
 			ordered = append(ordered, genome.PhilosopherPool[0], genome.PhilosopherPool[1])
 		}
 
-		stats, statMath, bf, disc, mbti, breakdown := genome.ComputePsychometricsAndStats(ordered, g.Lineage, r.race, crng)
-		g.Stats = stats
-		g.StatMath = statMath
-		g.BigFive = bf
-		g.DISC = disc
-		g.MBTI = mbti
-		g.GameTraits = genome.ComputeGameTraits(ordered, g.Lineage, bf, disc, stats, g.Sliders, g.Seed)
-		g.GeneBreakdown = breakdown
+		if !*soulsOnly {
+			stats, statMath, bf, disc, mbti, breakdown := genome.ComputePsychometricsAndStats(ordered, g.Lineage, r.race, crng)
+			g.Stats = stats
+			g.StatMath = statMath
+			g.BigFive = bf
+			g.DISC = disc
+			g.MBTI = mbti
+			g.GameTraits = genome.ComputeGameTraits(ordered, g.Lineage, bf, disc, stats, g.Sliders, g.Seed)
+			g.GeneBreakdown = breakdown
+		}
 
 		cit := models.Citizen{
 			ID:          r.id,

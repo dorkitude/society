@@ -121,7 +121,7 @@ async function refresh() {
       <div>${esc(b.summary)}</div>
       <div class="meta">
         Type: ${esc(b.bill_type)} | Cost: ${Number(b.estimated_credits)} cr (${esc(b.funding_source)}) |
-        Con-Brief: ${b.con_brief_submitted ? 'Yes' : 'Pending'} |
+        Opposition Audit: ${b.con_brief_submitted ? 'Yes' : 'Pending'} |
         Votes: 👍 ${Number(b.yes_votes)} / 👎 ${Number(b.no_votes)} / ⏸ ${Number(b.defer_votes)} |
         Ends tick ${Number(b.debate_end_tick)}
         <button type="button" style="margin-left:8px" data-bill-id="${esc(b.id)}">Inspect DAG</button>
