@@ -62,7 +62,7 @@ func usage() {
 	fmt.Println(`genesisd — Immutable Outer Supervisor, Ledger, Budget Governor & Admin Controller for Self-Governing Society
 
 Usage:
-  genesisd init     --name <society-name> [--pool philosophers|mixed|adversarial|everyday] [--citizens 50] [--budget 100] [--ticks-per-day 4] [--weather-lat 37.8715 --weather-lon -122.2730] [--addr 127.0.0.1:8080] [--pareto=true] [--force]
+  genesisd init     --name <society-name> [--pool philosophers|mixed|adversarial|everyday] [--citizens 50] [--budget 100] [--ticks-per-day 4] [--climate temperate_coastal|subarctic_maritime|continental_four_season|arid_highland|monsoon_archipelago] [--addr 127.0.0.1:8080] [--pareto=true] [--force]
   genesisd run      --config data/<name>/config.json [--control-addr 127.0.0.1:8081] [--simulate]
   genesisd tick     --config data/<name>/config.json [--ticks 1] [--simulate]
   genesisd god      <status|decree|inspire|mint|burn|grant|helicopter> --config data/<name>/config.json [flags]
@@ -101,8 +101,9 @@ func cmdInit(ctx context.Context, args []string) {
 	budget := fs.Float64("budget", 100.0, "Monthly USD hard budget cap")
 	tpd := fs.Int("ticks-per-day", 4, "Global ticks (Days) per 24h wall-clock day (1..1440)")
 	addr := fs.String("addr", "127.0.0.1:8080", "HTTP listen address for society server")
-	weatherLat := fs.Float64("weather-lat", 37.8715, "Secret real-world weather latitude (0 to disable)")
-	weatherLon := fs.Float64("weather-lon", -122.2730, "Secret real-world weather longitude (0 to disable)")
+	climateBiome := fs.String("climate", "temperate_coastal", "Procedural seasonal climate biome: temperate_coastal | subarctic_maritime | continental_four_season | arid_highland | monsoon_archipelago")
+	weatherLat := fs.Float64("weather-lat", 37.8715, "Observer latitude for J2000 night-sky astronomy (legacy fallback for climate biome)")
+	weatherLon := fs.Float64("weather-lon", -122.2730, "Observer longitude for J2000 night-sky astronomy")
 	seed := fs.Uint64("seed", 20260101, "Deterministic RNG seed for initial citizens")
 	pareto := fs.Bool("pareto", true, "Seed realistic Pareto wealth tiers + 20 House vaults (false = flat equal start)")
 	force := fs.Bool("force", false, "Overwrite existing config.json if present")
@@ -129,6 +130,7 @@ func cmdInit(ctx context.Context, args []string) {
 	cfg.TicksPerDay = *tpd
 	cfg.SocietyAddr = *addr
 	cfg.SocietyBaseURL = "http://" + *addr
+	cfg.ClimateBiome = *climateBiome
 	cfg.WeatherLat = *weatherLat
 	cfg.WeatherLon = *weatherLon
 	cfg.Seed = *seed
@@ -470,8 +472,9 @@ func mustLoadRuntime(cfgPath string, simulate bool) (config.Config, *ledger.Ledg
 	orch := contractors.NewOrchestrator(cfg, led, llmCl, sup)
 	runner := scheduler.NewRunner(cfg, led, llmCl, searchCl, orch)
 	runner.SetSupervisor(sup)
-	if !simulate && (cfg.WeatherLat != 0 || cfg.WeatherLon != 0) {
-		runner.SetWeatherOracle(weather.NewOracle(cfg.WeatherLat, cfg.WeatherLon))
+	if cfg.ClimateBiome != "disabled" {
+		biome := weather.InferBiome(cfg.ClimateBiome, cfg.WeatherLat, cfg.WeatherLon)
+		runner.SetWeatherOracle(weather.NewProceduralOracle(biome, cfg.Seed))
 	}
 	return cfg, led, sup, runner
 }

@@ -56,15 +56,19 @@ Should citizens start equal, or born into unequal wealth tiers and landed estate
 
 ---
 
-## Decision 4: Secret Real-World Weather Oracle
+## Decision 4: Procedural Seasonal Climate Biome
 
-Each society's in-world *High Spire Sky-Watch* can secretly mirror real-world weather from a real latitude/longitude via Open-Meteo (zero API key required, and the real city name is **never** revealed to citizens!).
+Each society's in-world *High Spire Sky-Watch* runs a **100% deterministic, offline procedural seasonal climate model** (seeded multi-state Markov weather fronts, synoptic barometric pressure, and AR(1) temperature curves) so simulated Days can advance at any speed without ever outrunning real-world weather feeds.
 
-- **Why it matters:** Real physical weather introduces genuine external uncertainty—citizens who build prediction markets, agricultural schedules, or Sky-Seer newsletters have real meteorological patterns to forecast and bet on!
-- **Options (`--weather-lat`, `--weather-lon`):**
-  - Pick any real-world coordinates (e.g., temperate coastal `37.8715, -122.2730`, sub-arctic maritime `64.1466, -21.9426`, monsoon tropical `1.3521, 103.8198`, alpine `46.5197, 7.9821`).
-  - Pass `--weather-lat 0 --weather-lon 0` to disable live weather and use calm default skies.
-- **Recommended default:** Choose a real city whose climate matches the atmosphere you imagine for your society.
+- **Why it matters:** Multi-day weather fronts, seasonal temperature swings, snowfall, and post-rain *Ripe Wild Blooms* create genuine uncertainty—citizens who build prediction markets, agricultural schedules, forward-booked tool rentals, or Sky-Seer newsletters have authentic meteorological patterns to forecast and bet on!
+- **Options (`--climate`):**
+  - **`temperate_coastal`** *(Recommended)*: Mild coastal hills with wet winter fronts, post-rain wild blooms, foggy summer mornings, and golden autumns.
+  - **`subarctic_maritime`**: Crisp northern sea climate with winter snowfall, brisk gales, and short bright summers.
+  - **`continental_four_season`**: Snowy winters, bloom-rich springs, warm thundery summers, and crisp autumns.
+  - **`arid_highland`**: Brilliant clear skies for foraging and stargazing, wide day/night swings, and rare cloudbursts.
+  - **`monsoon_archipelago`**: Warm trade-wind winters and intense multi-day summer monsoon fronts.
+  - Pass `--climate disabled` for calm default skies.
+- **Night-Sky Coordinates (`--weather-lat`, `--weather-lon`):** Optional observer latitude/longitude used strictly for local Keplerian J2000 telescopic stargazing (never exposed as an Earth city name).
 
 ---
 

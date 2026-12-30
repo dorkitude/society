@@ -29,7 +29,8 @@ type Config struct {
 	TicksPerDay       int     `json:"ticks_per_day"`
 	MonthlyBudgetUSD  float64 `json:"monthly_budget_usd"`
 	SREReservePercent int     `json:"sre_reserve_percent"` // Reserved % of budget kept strictly for crash recovery
-	WeatherLat        float64 `json:"weather_lat"`         // Secret real-world weather coordinates (never revealed to citizens)
+	ClimateBiome      string  `json:"climate_biome,omitempty"` // Procedural seasonal climate biome (temperate_coastal | subarctic_maritime | continental_four_season | arid_highland | monsoon_archipelago)
+	WeatherLat        float64 `json:"weather_lat"`             // Observer latitude for J2000 night-sky astronomy (and legacy climate fallback)
 	WeatherLon        float64 `json:"weather_lon"`
 
 	// Fireworks Serverless API (INT-tiered citizen cognition + dual-model contractors)
@@ -124,7 +125,8 @@ func DefaultConfig(baseDir, societyName string) Config {
 		TicksPerDay:              4,
 		MonthlyBudgetUSD:         100.0,
 		SREReservePercent:        5,
-		WeatherLat:               37.8715,  // Optional hidden real-world weather coordinates (set to 0,0 to disable)
+		ClimateBiome:             "temperate_coastal",
+		WeatherLat:               37.8715,  // Observer latitude/longitude for J2000 night-sky astronomy
 		WeatherLon:               -122.2730,
 		FireworksBaseURL:         "https://api.fireworks.ai/inference/v1",
 		FireworksAPIKey:          os.Getenv("FIREWORKS_API_KEY"),

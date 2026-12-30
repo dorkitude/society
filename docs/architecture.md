@@ -35,7 +35,7 @@ Self-Governing Society separates **immutable platform physics** from **citizen-e
 `genesisd` owns everything citizens must never be able to spoof or rewrite:
 - **Process Exclusivity:** Acquires a non-blocking `flock` (`data/<slug>/genesisd.lock`) so `genesisd run` and manual `genesisd tick` commands never split-brain supervise a society. When `genesisd run` is active, `genesisd tick` transparently forwards tick requests to the authenticated local control endpoint (`127.0.0.1:8081`).
 - **Secret Isolation:** All credentials (`FIREWORKS_API_KEY`, `BRAVE_API_KEY`, `GENESIS_TOKEN`) carry `json:"-"` tags in `Config`. They load from `~/.config/genesisd/.env` or environment variables and are never serialized to `config.json` or exposed to contractor test environments.
-- **Diegetic Veil:** External integrations arrive strictly in-world—Open-Meteo forecasts at secret coordinates appear as *High Spire Sky-Watch* dispatches, Brave web searches appear as *Great Library* scryings, and frontier-model cognitive boosts appear as *Genius Potions* (*Elixirs of Insight*).
+- **Diegetic Veil:** Engine systems and external integrations arrive strictly in-world—procedural seasonal climate fronts appear as *High Spire Sky-Watch* dispatches, Brave web searches appear as *Great Library* scryings, and frontier-model cognitive boosts appear as *Genius Potions* (*Elixirs of Insight*).
 - **Scalable Wake Waves:** Whether a society has 20 citizens or several hundred, `genesisd` schedules parallel turns cleanly with circadian rolling wake caps and off-cycle *Chrono-Tonic* bonus wakes.
 
 ### 2. `society/pkg/core` & The `laws/` Sandbox

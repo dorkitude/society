@@ -35,8 +35,7 @@ Initializes `data/<slug>/config.json`, `ledger.db`, and the `data/<slug>/repo/` 
   --budget 100 \
   --ticks-per-day 4 \
   --addr 127.0.0.1:8080 \
-  --weather-lat 37.8715 \
-  --weather-lon -122.2730 \
+  --climate temperate_coastal \
   --seed 20260101 \
   --pareto=true
 ```
@@ -49,7 +48,8 @@ Initializes `data/<slug>/config.json`, `ledger.db`, and the `data/<slug>/repo/` 
 | `--budget` | `100.0` | Hard monthly real-world USD budget cap (`0` enforces a hard `$0` freeze). |
 | `--ticks-per-day` | `4` | Automatic in-world Days executed per 24 wall-clock hours (`1..1440`; `4` = one Day every 6h). |
 | `--addr` | `"127.0.0.1:8080"` | HTTP bind address for the society server and live observer web UI. |
-| `--weather-lat` / `--weather-lon` | `37.8715` / `-122.2730` | Secret real-world Open-Meteo coordinates (`0, 0` disables live weather). |
+| `--climate` | `"temperate_coastal"` | Procedural seasonal climate biome (`temperate_coastal`, `subarctic_maritime`, `continental_four_season`, `arid_highland`, `monsoon_archipelago`, or `disabled`). |
+| `--weather-lat` / `--weather-lon` | `37.8715` / `-122.2730` | Observer coordinates for Keplerian J2000 telescopic stargazing (and legacy biome fallback). |
 | `--pareto` | `true` | Seed unequal 5-tier Pareto purses (`Ł45`–`Ł380`), 20 House vaults (`Ł450`–`Ł5,000`), and landed estates (`false` = flat equal start). |
 | `--seed` | `20260101` | Deterministic PRNG seed for reproducible citizen generation. |
 | `--base-dir` | `"."` | Project root containing `society-fork-template/` and `society/`. |
