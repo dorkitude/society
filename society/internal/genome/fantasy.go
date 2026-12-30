@@ -493,8 +493,12 @@ func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec
 		societyName = strings.TrimSpace(societyNameOpt[0])
 	}
 	var ethosLines []string
-	for _, a := range ordered {
-		ethosLines = append(ethosLines, fmt.Sprintf("- **Guiding Maxim:** %s", a.CoreEthos))
+	maxEthos := len(ordered)
+	if maxEthos > 4 {
+		maxEthos = 4
+	}
+	for i := 0; i < maxEthos; i++ {
+		ethosLines = append(ethosLines, fmt.Sprintf("- **Guiding Maxim:** %s", ordered[i].CoreEthos))
 	}
 
 	houseBlock := "- **Kinship & Estate:** Unhoused Freeholder (humble origins; I rely on my wit, craft, and earned reputation rather than inherited vaults)."

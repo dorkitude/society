@@ -87,9 +87,9 @@ var defaultNPCShopCatalog = []NPCShopItem{
 	{Code: "psychedelic_elixir", ShopName: "Silver-Flask Apothecary", Name: "Astral Lotus (Psychedelic Elixir)", Category: "elixir", BasePrice: 22, CurrentPrice: 22, DailyRestock: 3, StockRemaining: 3},
 	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
 	{Code: "hyper_elixir", ShopName: "Silver-Flask Apothecary", Name: "Hyper Elixir (+4 Action Points)", Category: "elixir", BasePrice: 65, CurrentPrice: 65, DailyRestock: 2, StockRemaining: 2},
-	{Code: "gene_elixir_focus", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Focus (+1 permanent stat & Tier-1 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 220, CurrentPrice: 220, DailyRestock: 1, StockRemaining: 1},
-	{Code: "gene_elixir_apex", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Apex (+1 to 3 permanent stats & Tier-2 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 450, CurrentPrice: 450, DailyRestock: 1, StockRemaining: 1},
-	{Code: "gene_elixir_paragon", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Sovereign Paragon (+2 to 4 stats, +1 to 3 stats & Tier-3 Paragon Heir!)", Category: "gene_elixir", BasePrice: 850, CurrentPrice: 850, DailyRestock: 1, StockRemaining: 1},
+	{Code: "gene_elixir_focus", ShopName: "Silver-Flask Apothecary", Name: "Stat Training Potion: Focus (+1 permanent personal stat)", Category: "gene_elixir", BasePrice: 220, CurrentPrice: 220, DailyRestock: 1, StockRemaining: 1},
+	{Code: "gene_elixir_apex", ShopName: "Silver-Flask Apothecary", Name: "Stat Training Potion: Apex (+1 to 3 permanent personal stats)", Category: "gene_elixir", BasePrice: 450, CurrentPrice: 450, DailyRestock: 1, StockRemaining: 1},
+	{Code: "gene_elixir_paragon", ShopName: "Silver-Flask Apothecary", Name: "Stat Training Potion: Paragon (+2 to 4 permanent personal stats)", Category: "gene_elixir", BasePrice: 850, CurrentPrice: 850, DailyRestock: 1, StockRemaining: 1},
 
 	// Loom & Brass Boutique (Vanity, Rare Wearables, Cozy Homestead Supplies & Telescopes!)
 	{Code: "heirloom_seeds", ShopName: "Loom & Brass Boutique", Name: "Heirloom Flower & Herb Seed Packet", Category: "supply", BasePrice: 6, CurrentPrice: 6, DailyRestock: 8, StockRemaining: 8},

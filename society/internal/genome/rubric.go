@@ -399,6 +399,17 @@ func RenderStatsAndPersonalityMD(g models.Genome) string {
 	fmt.Fprintf(&b, "  - Agreeableness **%d/100** (%s)\n", bf.Agreeableness, bigFiveBand(bf.Agreeableness, "skeptical, combative & blunt", "candid yet fair", "cooperative, warm & trust-building"))
 	fmt.Fprintf(&b, "  - Neuroticism **%d/100** (%s)\n", bf.Neuroticism, bigFiveBand(bf.Neuroticism, "unflappable & emotionally even", "responsive under real threat", "vigilant, intense & emotionally reactive"))
 
+	if g.Extended.Care > 0 || g.Extended.Liberty > 0 || g.Extended.SystemsThinking > 0 || g.Extended.Machiavellianism > 0 {
+		ex := g.Extended
+		b.WriteString("\n## My Deeper Moral Foundations, Cognitive Style & Drives (16 Dimensions, 0–100)\n")
+		fmt.Fprintf(&b, "- **Moral Foundations:** Care **%d** · Fairness **%d** · Loyalty **%d** · Authority **%d** · Sanctity **%d** · Liberty **%d**\n",
+			ex.Care, ex.Fairness, ex.Loyalty, ex.Authority, ex.Sanctity, ex.Liberty)
+		fmt.Fprintf(&b, "- **Cognitive & Epistemic Style:** Need for Cognition **%d** · Intellectual Humility **%d** · Systems Thinking **%d** · Tolerance for Ambiguity **%d** · Aesthetic Sensitivity **%d**\n",
+			ex.NeedForCognition, ex.IntellectualHumility, ex.SystemsThinking, ex.ToleranceForAmbiguity, ex.AestheticSensitivity)
+		fmt.Fprintf(&b, "- **Social & Strategic Drives:** Machiavellianism **%d** · Status Drive **%d** · Altruism **%d** · Conflict Appetite **%d** · Traditionalism **%d**\n",
+			ex.Machiavellianism, ex.StatusDrive, ex.Altruism, ex.ConflictAppetite, ex.Traditionalism)
+	}
+
 	gt := g.GameTraits
 	if gt.Selfishness > 0 || gt.Loyalty > 0 || gt.MoralFlexibility > 0 || gt.Cunning > 0 {
 		b.WriteString("\n## My Civic & Deal-Making Temperament (0–100 Game Traits)\n")
@@ -452,13 +463,13 @@ func traitBand(v int, low, mid, high string) string {
 }
 
 // ComputeGameTraits mathematically derives the 8 non-vanilla civic & deal-making traits (0-100)
-// from an individual's blended gene pools, Big Five, DISC, RPG stats, and TraitSliders so characters
-// across Philosopher, Everyday, and Antagonist lineages feel sharply distinct without forcing behavior.
-func ComputeGameTraits(ordered []Archetype, lineage []models.ThinkerWeight, bf models.BigFive, disc models.DISC, st models.RPGStats, sl models.TraitSliders, seed uint64) models.GameTraits {
+// from an individual's blended 10-figure genome, 16 Extended Personality dimensions, Big Five,
+// DISC, RPG stats, and TraitSliders so citizens feel richly distinct without forcing behavior.
+func ComputeGameTraits(ordered []Archetype, lineage []models.ThinkerWeight, bf models.BigFive, disc models.DISC, st models.RPGStats, sl models.TraitSliders, ex models.ExtendedPersonality, seed uint64) models.GameTraits {
 	antagWeight := 0.0
 	everydayWeight := 0.0
 	for i, a := range ordered {
-		w := 0.5
+		w := 0.1
 		if i < len(lineage) {
 			w = lineage[i].Weight
 		}
@@ -468,20 +479,20 @@ func ComputeGameTraits(ordered []Archetype, lineage []models.ThinkerWeight, bf m
 			everydayWeight += w
 		}
 	}
-	// Deterministic small per-citizen spread (-8..+8) so no two clones have identical traits
+	// Deterministic small per-citizen spread (-6..+6) so no two siblings have identical traits
 	j := func(salt uint64) int {
 		x := (seed ^ (salt * 0x9e3779b97f4a7c15)) >> 16
-		return int(x%17) - 8
+		return int(x%13) - 6
 	}
 
-	selfish := int(float64(100-bf.Agreeableness)*0.45 + float64(20-st.EMP)*2.0 + sl.Individualism*20.0 + antagWeight*26.0) + j(1)
-	loyalty := int(float64(disc.Steadiness)*0.40 + float64(bf.Agreeableness)*0.30 + sl.GuildLoyalty*30.0 - antagWeight*20.0) + j(2)
-	intelFlex := int(float64(bf.Openness)*0.45 + sl.OpennessToRevision*45.0 + float64(st.INT)*0.6 - antagWeight*10.0) + j(3)
-	moralFlex := int(float64(100-bf.Agreeableness)*0.35 + float64(100-bf.Conscientiousness)*0.22 + float64(20-st.EMP)*1.8 + antagWeight*34.0 - everydayWeight*8.0) + j(4)
-	ambition := int(float64(disc.Dominance)*0.45 + float64(bf.Extraversion)*0.20 + float64(st.WIL)*1.5 + antagWeight*22.0 - everydayWeight*10.0) + j(5)
-	cunning := int(float64(st.PER+st.CHA)*2.0 + float64(100-bf.Agreeableness)*0.25 + antagWeight*24.0 - everydayWeight*6.0) + j(6)
-	riskApp := int(sl.RiskTolerance*55.0 + float64(disc.Dominance)*0.25 + float64(100-bf.Conscientiousness)*0.15 + antagWeight*12.0) + j(7)
-	vindic := int(float64(100-bf.Agreeableness)*0.45 + float64(bf.Neuroticism)*0.25 + float64(disc.Dominance)*0.15 + antagWeight*24.0) + j(8)
+	selfish := int(float64(100-ex.Altruism)*0.40+float64(ex.Machiavellianism)*0.30+float64(100-bf.Agreeableness)*0.20+antagWeight*18.0) + j(1)
+	loyalty := int(float64(ex.Loyalty)*0.55+float64(disc.Steadiness)*0.25+sl.GuildLoyalty*20.0-antagWeight*14.0) + j(2)
+	intelFlex := int(float64(ex.IntellectualHumility)*0.40+float64(ex.ToleranceForAmbiguity)*0.30+float64(bf.Openness)*0.30) + j(3)
+	moralFlex := int(float64(ex.Machiavellianism)*0.50+float64(100-ex.Sanctity)*0.20+float64(100-ex.Fairness)*0.20+antagWeight*22.0-everydayWeight*6.0) + j(4)
+	ambition := int(float64(ex.StatusDrive)*0.50+float64(disc.Dominance)*0.30+float64(st.WIL)*1.0+antagWeight*14.0) + j(5)
+	cunning := int(float64(ex.Machiavellianism)*0.45+float64(st.PER+st.CHA)*1.6+float64(ex.SystemsThinking)*0.15+antagWeight*16.0) + j(6)
+	riskApp := int(float64(ex.ToleranceForAmbiguity)*0.35+sl.RiskTolerance*35.0+float64(disc.Dominance)*0.20+float64(100-ex.Traditionalism)*0.15) + j(7)
+	vindic := int(float64(ex.ConflictAppetite)*0.35+float64(100-bf.Agreeableness)*0.35+float64(ex.Machiavellianism)*0.20+antagWeight*18.0) + j(8)
 
 	return models.GameTraits{
 		Selfishness:             clampInt(selfish, 4, 98),

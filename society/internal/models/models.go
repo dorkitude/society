@@ -101,19 +101,48 @@ type RPGStats struct {
 	EMP int `json:"EMP"` // Empathy: moral imagination, compassion, care for vulnerable peers
 }
 
+// ExtendedPersonality captures 16 rich, nuanced psychological & civic dimensions (0-100)
+// spanning Moral Foundations (6), Cognitive & Epistemic Style (5), and Social & Strategic Drives (5).
+type ExtendedPersonality struct {
+	// Moral Foundations (6)
+	Care      int `json:"care"`      // Compassion, harm-aversion, protecting the vulnerable
+	Fairness  int `json:"fairness"`  // Proportionality, reciprocity, anti-cheating justice
+	Loyalty   int `json:"loyalty"`   // Group solidarity, coalition fidelity, tribal devotion
+	Authority int `json:"authority"` // Deference to hierarchy, order, institutions, and law
+	Sanctity  int `json:"sanctity"`  // Reverence for sacred norms, purity, taboos, and dignity
+	Liberty   int `json:"liberty"`   // Resistance to coercion, tyranny, and paternalism
+
+	// Cognitive & Epistemic Style (5)
+	NeedForCognition      int `json:"need_for_cognition"`      // Drive for deep abstract analysis & puzzles
+	IntellectualHumility  int `json:"intellectual_humility"`   // Willingness to admit error & update priors
+	SystemsThinking       int `json:"systems_thinking"`        // Tracking feedback loops & second-order effects
+	ToleranceForAmbiguity int `json:"tolerance_for_ambiguity"` // Comfort acting under uncertainty & nuance
+	AestheticSensitivity  int `json:"aesthetic_sensitivity"`   // Attunement to beauty, craft, story, and style
+
+	// Social & Strategic Drives (5)
+	Machiavellianism int `json:"machiavellianism"` // Instrumental manipulation & strategic cynicism
+	StatusDrive      int `json:"status_drive"`      // Hunger for prestige, rank, and public honor
+	Altruism         int `json:"altruism"`          // Willingness to sacrifice personal gain for others
+	ConflictAppetite int `json:"conflict_appetite"` // Relish for argument, confrontation, and rivalry
+	Traditionalism   int `json:"traditionalism"`    // Attachment to inherited custom vs. radical reform
+}
+
 // GeneContribution records an individual ancestor/thinker's exact mathematical contribution.
 type GeneContribution struct {
-	Name         string             `json:"name"`
-	Pool         string             `json:"pool"` // "philosopher" | "everyday" | "antagonist"
-	Cluster      string             `json:"cluster"`
-	Era          string             `json:"era"`
-	Weight       float64            `json:"weight"`
-	CoreEthos    string             `json:"core_ethos"`
-	Stats        RPGStats           `json:"stats"`
-	BigFive      BigFive            `json:"big_five"`
-	DISC         DISC               `json:"disc"`
-	MBTICode     string             `json:"mbti_code"`
-	StatContribs map[string]float64 `json:"stat_contribs"` // exact weight * ancestor stat
+	Name         string              `json:"name"`
+	Pool         string              `json:"pool"` // "philosopher" | "everyday" | "antagonist"
+	Domain       string              `json:"domain,omitempty"`
+	Cluster      string              `json:"cluster"`
+	Era          string              `json:"era"`
+	CorpusNote   string              `json:"corpus_note,omitempty"`
+	Weight       float64             `json:"weight"`
+	CoreEthos    string              `json:"core_ethos"`
+	Stats        RPGStats            `json:"stats"`
+	BigFive      BigFive             `json:"big_five"`
+	DISC         DISC                `json:"disc"`
+	MBTICode     string              `json:"mbti_code"`
+	Extended     ExtendedPersonality `json:"extended,omitempty"`
+	StatContribs map[string]float64  `json:"stat_contribs"` // exact weight * ancestor stat
 }
 
 // StatMath records the full derivation from gene blend + ancestry nudge + variance -> final RPG stats.
@@ -148,11 +177,12 @@ type Genome struct {
 	Sliders       TraitSliders       `json:"sliders"`
 	Stats         RPGStats           `json:"stats,omitempty"`
 	StatMath      *StatMath          `json:"stat_math,omitempty"`
-	BigFive       BigFive            `json:"big_five,omitempty"`
-	DISC          DISC               `json:"disc,omitempty"`
-	MBTI          MBTIType2          `json:"mbti,omitempty"`
-	GameTraits    GameTraits         `json:"game_traits,omitempty"`
-	GeneBreakdown []GeneContribution `json:"gene_breakdown,omitempty"`
+	BigFive       BigFive             `json:"big_five,omitempty"`
+	DISC          DISC                `json:"disc,omitempty"`
+	MBTI          MBTIType2           `json:"mbti,omitempty"`
+	Extended      ExtendedPersonality `json:"extended_personality,omitempty"`
+	GameTraits    GameTraits          `json:"game_traits,omitempty"`
+	GeneBreakdown []GeneContribution  `json:"gene_breakdown,omitempty"`
 	VoiceStyle    string             `json:"voice_style"`
 	ModelID       string             `json:"model_id"`
 	AdapterID     string             `json:"adapter_id,omitempty"` // Reserved for v2 Fireworks serverless LoRA

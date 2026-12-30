@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"sort"
 	"strings"
 
 	"github.com/self-governing-society/society/internal/models"
@@ -89,13 +88,55 @@ func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 		usedHandles[strings.ToLower(h)] = true
 	}
 
-	// Signature founding pairings for the "philosophers" preset when DisablePresets is false.
-	presets := [][]int{
-		{0, 1}, // Abraham Lincoln + Carl Sagan
-		{2, 7}, // Benjamin Franklin + Elinor Ostrom
-		{3, 4}, // Alan Watts + Jon Stewart
-		{5, 8}, // Richard Feynman + Karl Popper
-		{6, 9}, // Eleanor Roosevelt + Adam Smith
+	// Signature founding anchor pairings for the "philosophers" preset when DisablePresets is false.
+	presetAnchors := [][]string{
+		{"Abraham Lincoln", "Carl Sagan"},
+		{"Benjamin Franklin", "Elinor Ostrom"},
+		{"Alan Watts", "Jon Stewart"},
+		{"Richard Feynman", "Karl Popper"},
+		{"Eleanor Roosevelt", "Adam Smith"},
+	}
+
+	pickTenFrom := func(primaryPool []Archetype, anchors []string, crng *rand.Rand) []Archetype {
+		seen := make(map[string]bool, DefaultGenesPerCitizen)
+		out := make([]Archetype, 0, DefaultGenesPerCitizen)
+		for _, an := range anchors {
+			if a, ok := LookupArchetype(an); ok && !seen[a.Name] {
+				seen[a.Name] = true
+				out = append(out, a)
+			}
+		}
+		// Draw 8 (or remaining) from primaryPool and 1-2 cross-corpus nuance genes for genuine depth!
+		perm := crng.Perm(len(primaryPool))
+		primaryTarget := DefaultGenesPerCitizen - 2
+		for _, idx := range perm {
+			if len(out) >= primaryTarget {
+				break
+			}
+			a := primaryPool[idx]
+			if !seen[a.Name] {
+				seen[a.Name] = true
+				out = append(out, a)
+			}
+		}
+		// Fill the remaining 2 slots from the primary pool (80%) or full 1,000-figure corpus (20% cross-pollination)
+		// keeping pure philosopher/everyday societies clean of antagonists unless antagonist/mixed pool!
+		for len(out) < DefaultGenesPerCitizen {
+			var cand Archetype
+			if crng.Float64() < 0.75 || len(CorpusPool) == 0 {
+				cand = primaryPool[crng.IntN(len(primaryPool))]
+			} else {
+				cand = CorpusPool[crng.IntN(len(CorpusPool))]
+				if poolName == "philosophers" && cand.Pool == "antagonist" {
+					continue
+				}
+			}
+			if !seen[cand.Name] {
+				seen[cand.Name] = true
+				out = append(out, cand)
+			}
+		}
+		return out
 	}
 
 	for i := 0; i < opts.Count; i++ {
@@ -116,93 +157,40 @@ func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 			case 3:
 				subPool = AntagonistPool
 			}
-			geneCount := 2
-			if crng.Float64() < 0.35 {
-				geneCount = 3
-			}
-			perm := crng.Perm(len(subPool))
-			for j := 0; j < geneCount && j < len(subPool); j++ {
-				chosen = append(chosen, subPool[perm[j]])
-			}
+			chosen = pickTenFrom(subPool, nil, crng)
 		case "adversarial":
 			// Polarized 50% Philosophers / 50% Antagonists
 			subPool := PhilosopherPool
 			if seqIdx%2 == 1 {
 				subPool = AntagonistPool
 			}
-			geneCount := 2
-			if crng.Float64() < 0.35 {
-				geneCount = 3
-			}
-			perm := crng.Perm(len(subPool))
-			for j := 0; j < geneCount && j < len(subPool); j++ {
-				chosen = append(chosen, subPool[perm[j]])
-			}
+			chosen = pickTenFrom(subPool, nil, crng)
 		case "everyday":
-			geneCount := 2
-			if crng.Float64() < 0.35 {
-				geneCount = 3
-			}
-			perm := crng.Perm(len(EverydayPool))
-			for j := 0; j < geneCount && j < len(EverydayPool); j++ {
-				chosen = append(chosen, EverydayPool[perm[j]])
-			}
+			chosen = pickTenFrom(EverydayPool, nil, crng)
 		default:
-			if !opts.DisablePresets && seqIdx < len(presets) {
-				for _, idx := range presets[seqIdx] {
-					chosen = append(chosen, PhilosopherPool[idx])
-				}
-			} else {
-				geneCount := 2
-				if crng.Float64() < 0.35 {
-					geneCount = 3
-				}
-				perm := crng.Perm(len(PhilosopherPool))
-				for j := 0; j < geneCount; j++ {
-					chosen = append(chosen, PhilosopherPool[perm[j]])
-				}
+			var anchors []string
+			if !opts.DisablePresets && seqIdx < len(presetAnchors) {
+				anchors = presetAnchors[seqIdx]
 			}
+			chosen = pickTenFrom(PhilosopherPool, anchors, crng)
 		}
 
-		// Sample normalized weights guaranteed to sum to exactly 1.00.
-		rawWeights := make([]float64, len(chosen))
-		sum := 0.0
-		for j := range chosen {
-			w := 0.25 + crng.Float64()
-			rawWeights[j] = w
-			sum += w
-		}
+		// Sample descending power-law weights guaranteed to sum to exact 1.00 across all 10 genes.
+		weights := SampleGeneWeights(len(chosen), crng)
 		lineage := make([]models.ThinkerWeight, len(chosen))
-		partial := 0.0
 		for j, a := range chosen {
-			var w float64
-			if j == len(chosen)-1 {
-				w = round2(1.0 - partial)
-			} else {
-				w = round2(rawWeights[j] / sum)
-				partial += w
-			}
 			lineage[j] = models.ThinkerWeight{
 				Name:   a.Name,
-				Weight: w,
+				Weight: weights[j],
 			}
 		}
-		sort.SliceStable(lineage, func(a, b int) bool { return lineage[a].Weight > lineage[b].Weight })
-		ordered := make([]Archetype, len(lineage))
-		for j, lw := range lineage {
-			for _, a := range chosen {
-				if a.Name == lw.Name {
-					ordered[j] = a
-					break
-				}
-			}
-		}
+		ordered := chosen
 
 		sliders := blendSliders(ordered, lineage, crng)
 		race := pickWeightedRace(crng)
 		sliders = applyRaceNudge(sliders, race.Nudge)
-		stats, statMath, bigFive, disc, mbti, breakdown := ComputePsychometricsAndStats(ordered, lineage, race.Name, crng)
-		gameTraits := ComputeGameTraits(ordered, lineage, bigFive, disc, stats, sliders, citizenSeed)
+		stats, statMath, bigFive, disc, mbti, ext, breakdown := ComputePsychometricsAndStats(ordered, lineage, race.Name, crng)
+		gameTraits := ComputeGameTraits(ordered, lineage, bigFive, disc, stats, sliders, ext, citizenSeed)
 
 		prof := pickWeightedProfession(crng)
 		role := pickRole(ordered, seqIdx, opts.StartOffset+opts.Count)
@@ -240,6 +228,7 @@ func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 			BigFive:       bigFive,
 			DISC:          disc,
 			MBTI:          mbti,
+			Extended:      ext,
 			GameTraits:    gameTraits,
 			GeneBreakdown: breakdown,
 			VoiceStyle:    voiceStyle,

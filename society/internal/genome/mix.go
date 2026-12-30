@@ -2,6 +2,7 @@ package genome
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"sort"
 	"strings"
@@ -9,25 +10,233 @@ import (
 	"github.com/self-governing-society/society/internal/models"
 )
 
-// allArchetypePools returns every curated archetype across philosopher, everyday, and antagonist pools.
+// findArchetypeByName resolves any figure in our 1,000-figure historical gene corpus.
 func findArchetypeByName(name string) (Archetype, bool) {
-	for _, pool := range [][]Archetype{PhilosopherPool, EverydayPool, AntagonistPool} {
-		for _, a := range pool {
-			if strings.EqualFold(a.Name, name) {
-				return a, true
+	return LookupArchetype(name)
+}
+
+// RecombineLineages performs true ~50/50 Mendelian gene inheritance from two parents' lineages.
+// Draws kA ~ Binomial(10, 0.5) weighted genes from Parent A and (10 - kA) weighted genes from Parent B,
+// merges weights if both parents pass the same historical figure (homozygous reinforcement), and
+// re-normalizes the child's weights to exact 1.00. Does NOT alter or inherit somatic stat buffs!
+func RecombineLineages(parentALineage, parentBLineage []models.ThinkerWeight, rng *rand.Rand) ([]Archetype, []models.ThinkerWeight) {
+	resolveParent := func(src []models.ThinkerWeight) ([]Archetype, []float64) {
+		var archs []Archetype
+		var ws []float64
+		for _, lw := range src {
+			if a, ok := LookupArchetype(lw.Name); ok {
+				archs = append(archs, a)
+				w := lw.Weight
+				if w <= 0 {
+					w = 0.05
+				}
+				ws = append(ws, w)
 			}
 		}
+		return archs, ws
 	}
-	return Archetype{}, false
+
+	aArch, aW := resolveParent(parentALineage)
+	bArch, bW := resolveParent(parentBLineage)
+
+	// Draw kA ~ Binomial(DefaultGenesPerCitizen, 0.5) — naturally centered at 5/5 with genuine random spread!
+	kA := 0
+	for i := 0; i < DefaultGenesPerCitizen; i++ {
+		if rng.IntN(2) == 0 {
+			kA++
+		}
+	}
+	if kA < 2 {
+		kA = 2
+	}
+	if kA > DefaultGenesPerCitizen-2 {
+		kA = DefaultGenesPerCitizen - 2
+	}
+	kB := DefaultGenesPerCitizen - kA
+
+	// Weighted sampling without replacement from one parent's alleles.
+	sampleK := func(archs []Archetype, ws []float64, k int) []struct {
+		a Archetype
+		w float64
+	} {
+		n := len(archs)
+		if n == 0 || k <= 0 {
+			return nil
+		}
+		used := make([]bool, n)
+		var picked []struct {
+			a Archetype
+			w float64
+		}
+		for len(picked) < k && len(picked) < n {
+			tot := 0.0
+			for i := 0; i < n; i++ {
+				if !used[i] {
+					tot += ws[i]
+				}
+			}
+			if tot <= 0 {
+				break
+			}
+			r := rng.Float64() * tot
+			acc := 0.0
+			pickIdx := -1
+			for i := 0; i < n; i++ {
+				if used[i] {
+					continue
+				}
+				acc += ws[i]
+				if r <= acc {
+					pickIdx = i
+					break
+				}
+			}
+			if pickIdx < 0 {
+				for i := 0; i < n; i++ {
+					if !used[i] {
+						pickIdx = i
+						break
+					}
+				}
+			}
+			used[pickIdx] = true
+			// Small recombination weight jitter (0.80..1.20)
+			jw := ws[pickIdx] * (0.80 + rng.Float64()*0.40)
+			picked = append(picked, struct {
+				a Archetype
+				w float64
+			}{archs[pickIdx], jw})
+		}
+		return picked
+	}
+
+	pickedA := sampleK(aArch, aW, kA)
+	pickedB := sampleK(bArch, bW, kB)
+
+	// Scale each parent's inherited alleles so Parent A contributes ~kA/10 and Parent B contributes ~kB/10!
+	scaleGroup := func(grp []struct {
+		a Archetype
+		w float64
+	}, targetShare float64) {
+		sum := 0.0
+		for _, g := range grp {
+			sum += g.w
+		}
+		if sum <= 0 {
+			return
+		}
+		for i := range grp {
+			grp[i].w = (grp[i].w / sum) * targetShare
+		}
+	}
+	shareA := float64(kA) / float64(DefaultGenesPerCitizen)
+	shareB := float64(kB) / float64(DefaultGenesPerCitizen)
+	scaleGroup(pickedA, shareA)
+	scaleGroup(pickedB, shareB)
+
+	combined := map[string]float64{}
+	byName := map[string]Archetype{}
+	for _, p := range append(pickedA, pickedB...) {
+		combined[p.a.Name] += p.w
+		byName[p.a.Name] = p.a
+	}
+
+	// If homozygous overlap reduced distinct gene count below 10, top up from remaining parental alleles first.
+	if len(combined) < DefaultGenesPerCitizen {
+		var leftovers []Archetype
+		for _, a := range append(aArch, bArch...) {
+			if _, exists := combined[a.Name]; !exists {
+				leftovers = append(leftovers, a)
+			}
+		}
+		rng.Shuffle(len(leftovers), func(i, j int) { leftovers[i], leftovers[j] = leftovers[j], leftovers[i] })
+		for _, a := range leftovers {
+			if len(combined) >= DefaultGenesPerCitizen {
+				break
+			}
+			combined[a.Name] = 0.03 + rng.Float64()*0.03
+			byName[a.Name] = a
+		}
+	}
+	// Final fallback if parents themselves had fewer than 10 combined unique alleles (e.g. minimal unit tests).
+	for len(combined) < DefaultGenesPerCitizen && len(CorpusPool) > 0 {
+		cand := CorpusPool[rng.IntN(len(CorpusPool))]
+		if _, exists := combined[cand.Name]; !exists {
+			combined[cand.Name] = 0.03 + rng.Float64()*0.02
+			byName[cand.Name] = cand
+		}
+	}
+
+	// Sort descending and normalize cleanly to integer hundredths summing to exact 1.00.
+	type pair struct {
+		a Archetype
+		w float64
+	}
+	arr := make([]pair, 0, len(combined))
+	totW := 0.0
+	for name, w := range combined {
+		arr = append(arr, pair{byName[name], w})
+		totW += w
+	}
+	sort.SliceStable(arr, func(i, j int) bool {
+		if arr[i].w != arr[j].w {
+			return arr[i].w > arr[j].w
+		}
+		return arr[i].a.Name < arr[j].a.Name
+	})
+	if len(arr) > DefaultGenesPerCitizen {
+		arr = arr[:DefaultGenesPerCitizen]
+		totW = 0
+		for _, p := range arr {
+			totW += p.w
+		}
+	}
+	cents := make([]int, len(arr))
+	usedCents := 0
+	for i, p := range arr {
+		c := int(math.Round((p.w / totW) * 100.0))
+		if c < 1 {
+			c = 1
+		}
+		cents[i] = c
+		usedCents += c
+	}
+	for usedCents > 100 {
+		maxI := 0
+		for i := 1; i < len(cents); i++ {
+			if cents[i] > cents[maxI] {
+				maxI = i
+			}
+		}
+		if cents[maxI] <= 1 {
+			break
+		}
+		cents[maxI]--
+		usedCents--
+	}
+	for usedCents < 100 && len(cents) > 0 {
+		cents[0]++
+		usedCents++
+	}
+	ordered := make([]Archetype, len(arr))
+	lineage := make([]models.ThinkerWeight, len(arr))
+	for i, p := range arr {
+		ordered[i] = p.a
+		lineage[i] = models.ThinkerWeight{
+			Name:   p.a.Name,
+			Weight: float64(cents[i]) / 100.0,
+		}
+	}
+	return ordered, lineage
 }
 
 // MixGenomes performs PG, asexual Cradle-Wizard genetic recombination of two parent citizens
-// to weave a brand-new child citizen. It mixes lineages, sliders, RPG stats, psychometrics,
-// game traits, race, surname, and House membership, and applies any Gene Maximization Elixir
-// boost (tier 1..3) held by either parent!
+// to weave a brand-new child citizen. Genes inherit randomly ~50/50 from Parent A and Parent B
+// (Binomial(10, 0.5)), and ALL child stats and personality dimensions derive STRICTLY from those
+// inherited germline genes—parental stat potions/buffs NEVER alter germline genes or pass to children!
 func MixGenomes(
 	parentA, parentB models.Citizen,
-	geneBoostTier int,
+	_ int, // deprecated somatic geneBoostTier — somatic parent stat buffs NEVER pass to offspring!
 	seed uint64,
 	societyName, idPrefix string,
 	nextSeq int,
@@ -45,131 +254,19 @@ func MixGenomes(
 	}
 	rng := rand.New(rand.NewPCG(seed, seed^0x517cc1b727220a95))
 
-	// 1. Combine unique archetypes from both parents' lineages (picking 2..3 strands).
-	seenArch := map[string]bool{}
-	var candidates []Archetype
-	for _, lw := range append(append([]models.ThinkerWeight{}, parentA.Genome.Lineage...), parentB.Genome.Lineage...) {
-		if seenArch[lw.Name] {
-			continue
-		}
-		if a, ok := findArchetypeByName(lw.Name); ok {
-			seenArch[lw.Name] = true
-			candidates = append(candidates, a)
-		}
-	}
-	if len(candidates) < 2 {
-		candidates = append(candidates, EverydayPool[rng.IntN(len(EverydayPool))], PhilosopherPool[rng.IntN(len(PhilosopherPool))])
-	}
-	rng.Shuffle(len(candidates), func(i, j int) { candidates[i], candidates[j] = candidates[j], candidates[i] })
-	pickN := 2
-	if len(candidates) >= 3 && rng.Float64() < 0.45 {
-		pickN = 3
-	}
-	chosen := candidates[:pickN]
+	// 1. Mendelian ~50/50 inheritance across both parents' 10-figure lineages.
+	ordered, lineage := RecombineLineages(parentA.Genome.Lineage, parentB.Genome.Lineage, rng)
 
-	// Normalized lineage weights summing to 1.00
-	rawW := make([]float64, len(chosen))
-	sumW := 0.0
-	for i := range chosen {
-		w := 0.25 + rng.Float64()
-		rawW[i] = w
-		sumW += w
-	}
-	lineage := make([]models.ThinkerWeight, len(chosen))
-	partial := 0.0
-	for i, a := range chosen {
-		var w float64
-		if i == len(chosen)-1 {
-			w = round2(1.0 - partial)
-		} else {
-			w = round2(rawW[i] / sumW)
-			partial += w
-		}
-		lineage[i] = models.ThinkerWeight{Name: a.Name, Weight: w}
-	}
-	sort.SliceStable(lineage, func(i, j int) bool { return lineage[i].Weight > lineage[j].Weight })
-	ordered := make([]Archetype, len(lineage))
-	for i, lw := range lineage {
-		for _, a := range chosen {
-			if a.Name == lw.Name {
-				ordered[i] = a
-				break
-			}
-		}
-	}
-
-	// 2. Blend parental trait sliders with Mendelian jitter.
-	blendF := func(a, b float64) float64 {
-		alpha := 0.35 + rng.Float64()*0.30
-		j := (rng.Float64() + rng.Float64() - 1.0) * 0.07
-		return round2(clamp01(a*alpha + b*(1-alpha) + j))
-	}
-	sA, sB := parentA.Genome.Sliders, parentB.Genome.Sliders
-	sliders := models.TraitSliders{
-		Individualism:        blendF(sA.Individualism, sB.Individualism),
-		Empiricism:           blendF(sA.Empiricism, sB.Empiricism),
-		RiskTolerance:        blendF(sA.RiskTolerance, sB.RiskTolerance),
-		InstitutionalSkeptic: blendF(sA.InstitutionalSkeptic, sB.InstitutionalSkeptic),
-		Pragmatism:           blendF(sA.Pragmatism, sB.Pragmatism),
-		OpennessToRevision:   blendF(sA.OpennessToRevision, sB.OpennessToRevision),
-		RhetoricalWarmth:     blendF(sA.RhetoricalWarmth, sB.RhetoricalWarmth),
-		FiscalConservatism:   blendF(sA.FiscalConservatism, sB.FiscalConservatism),
-		TimeHorizon:          blendF(sA.TimeHorizon, sB.TimeHorizon),
-		GuildLoyalty:         blendF(sA.GuildLoyalty, sB.GuildLoyalty),
-	}
-
-	// 3. Inherit race from either parent (50/50) and compute psychometrics + recombined RPG stats.
+	// 2. Derive race (50/50 from either parent) and ALL sliders, stats, psychometrics, 16 extended dimensions,
+	//    and 8 game traits PURELY from the child's inherited germline genes (zero Lamarckian stat inheritance!).
 	raceName := parentA.Race
 	if rng.IntN(2) == 1 && strings.TrimSpace(parentB.Race) != "" {
 		raceName = parentB.Race
 	}
 	race := LookupRace(raceName)
-	baseStats, statMath, bigFive, disc, mbti, breakdown := ComputePsychometricsAndStats(ordered, lineage, race.Name, rng)
-
-	// Recombine parents' actual RPG stats (50% blended parents + 50% lineage derivation + variance + Gene Elixir boost!)
-	mixStat := func(pa, pb, derived int) int {
-		if pa <= 0 {
-			pa = derived
-		}
-		if pb <= 0 {
-			pb = derived
-		}
-		parentMid := (pa + pb + rng.IntN(2)) / 2
-		val := (parentMid + derived + rng.IntN(2)) / 2
-		val += rng.IntN(3) - 1 // -1..+1 Mendelian recombination variance
-		if geneBoostTier > 0 {
-			// Gene Maximization Elixir shifts offspring toward parental max + tier bonus!
-			pMax := pa
-			if pb > pMax {
-				pMax = pb
-			}
-			if val < pMax {
-				val = pMax
-			}
-			val += geneBoostTier
-		}
-		if val < 6 {
-			val = 6
-		}
-		if val > 20 {
-			val = 20
-		}
-		return val
-	}
-	stats := models.RPGStats{
-		INT: mixStat(parentA.Genome.Stats.INT, parentB.Genome.Stats.INT, baseStats.INT),
-		WIS: mixStat(parentA.Genome.Stats.WIS, parentB.Genome.Stats.WIS, baseStats.WIS),
-		CHA: mixStat(parentA.Genome.Stats.CHA, parentB.Genome.Stats.CHA, baseStats.CHA),
-		PER: mixStat(parentA.Genome.Stats.PER, parentB.Genome.Stats.PER, baseStats.PER),
-		END: mixStat(parentA.Genome.Stats.END, parentB.Genome.Stats.END, baseStats.END),
-		WIL: mixStat(parentA.Genome.Stats.WIL, parentB.Genome.Stats.WIL, baseStats.WIL),
-		EMP: mixStat(parentA.Genome.Stats.EMP, parentB.Genome.Stats.EMP, baseStats.EMP),
-	}
-	if statMath != nil {
-		statMath.Final = stats
-	}
-
-	gameTraits := ComputeGameTraits(ordered, lineage, bigFive, disc, stats, sliders, seed)
+	sliders := applyRaceNudge(blendSliders(ordered, lineage, rng), race.Nudge)
+	stats, statMath, bigFive, disc, mbti, ext, breakdown := ComputePsychometricsAndStats(ordered, lineage, race.Name, rng)
+	gameTraits := ComputeGameTraits(ordered, lineage, bigFive, disc, stats, sliders, ext, seed)
 
 	// 4. Child inherits one parent's surname + fresh first name, House, and either a parent's profession (40%) or fresh calling (60%).
 	surname := extractSurname(parentA.DisplayName)
@@ -221,6 +318,7 @@ func MixGenomes(
 		BigFive:       bigFive,
 		DISC:          disc,
 		MBTI:          mbti,
+		Extended:      ext,
 		GameTraits:    gameTraits,
 		GeneBreakdown: breakdown,
 		VoiceStyle:    voiceStyle,
@@ -252,14 +350,12 @@ func MixGenomes(
 		UpdatedTick: createdTick,
 	}
 	cit.SoulMD = RenderFantasySoulMD(cit, race, prof, housePtr, ordered, lineage, societyName)
-	if geneBoostTier > 0 {
-		cit.SoulMD += fmt.Sprintf("\n\n## Cradle-Loom Blessing\nYou were woven by Archmage Veridian with a Tier-%d Gene Maximization Blessing from your parents %s and %s, endowing you with heightened natural talent.\n", geneBoostTier, parentA.DisplayName, parentB.DisplayName)
-	}
 	cit.WorldviewMD = RenderFantasyWorldviewMD(race, prof, houseName, sliders)
 	return cit
 }
 
-// ApplyGeneElixir permanently maximizes RPG stats (capped at mortal apex 20) according to elixir tier:
+// ApplyGeneElixir permanently boosts the drinker's own somatic RPG stats (capped at mortal apex 20)
+// without altering their germline historical genes (so these boosts do NOT pass on to children):
 //   - tier 1 (Focus, Ł220): +1 to highest/focus stat (or lowest if already 20)
 //   - tier 2 (Apex, Ł450): +1 to top 3 stats below 20
 //   - tier 3 (Paragon, Ł850): +2 to top 4 stats below 20 and +1 to the remaining 3 stats
