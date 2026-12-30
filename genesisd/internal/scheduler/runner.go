@@ -614,11 +614,17 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 			if m.Status != "open" || tick < m.ResolveTick+2 {
 				continue
 			}
-			// Determine outcome conservatively from Sky-Watch for weather markets (default "no" if no rain reported),
-			// or majority-free neutral outcome; payout always clears 100% of ESCROW via Largest-Remainder!
+			// Resolve weather markets strictly against the target Day's weather (m.ResolveTick, NOT tick+2!)
+			// and parse the market question's actual polarity (clear/dry vs. rain/storm/fog/wind).
 			autoOutcome := "no"
-			if m.Category == "weather" && strings.Contains(strings.ToLower(skyReport), "rain") && !strings.Contains(strings.ToLower(skyReport), "0.00") {
-				autoOutcome = "yes"
+			if m.Category == "weather" && wo != nil {
+				targetTick := m.ResolveTick
+				if targetTick < 1 {
+					targetTick = tick
+				}
+				if targetObs, werr := wo.ForDay(ctx, targetTick); werr == nil {
+					autoOutcome = evaluateWeatherMarketOutcome(m.Question, targetObs)
+				}
 			}
 			var resOut struct {
 				Payouts []struct {
