@@ -32,17 +32,23 @@ type Config struct {
 	WeatherLat        float64 `json:"weather_lat"`         // Secret real-world weather coordinates (never revealed to citizens)
 	WeatherLon        float64 `json:"weather_lon"`
 
-	// Fireworks Serverless API
+	// Fireworks Serverless API (INT-tiered citizen cognition + dual-model contractors)
 	FireworksBaseURL    string `json:"fireworks_base_url"`
 	FireworksAPIKey     string `json:"-"` // Loaded from FIREWORKS_API_KEY env, never serialized to disk
+	LowIntCitizenModel  string `json:"low_int_citizen_model"`
 	BaseCitizenModel    string `json:"base_citizen_model"`
+	HighIntCitizenModel string `json:"high_int_citizen_model"`
 	ElixirSmartModel    string `json:"elixir_smart_model"`
 	ContractorKimiModel string `json:"contractor_kimi_model"`
 	ContractorGLMModel  string `json:"contractor_glm_model"`
 
 	// Approximate per-1M-token pricing in USD for budget metering
+	LowIntInputUSDPer1M      float64 `json:"low_int_input_usd_per_1m"`
+	LowIntOutputUSDPer1M     float64 `json:"low_int_output_usd_per_1m"`
 	BaseInputUSDPer1M        float64 `json:"base_input_usd_per_1m"`
 	BaseOutputUSDPer1M       float64 `json:"base_output_usd_per_1m"`
+	HighIntInputUSDPer1M     float64 `json:"high_int_input_usd_per_1m"`
+	HighIntOutputUSDPer1M    float64 `json:"high_int_output_usd_per_1m"`
 	ElixirInputUSDPer1M      float64 `json:"elixir_input_usd_per_1m"`
 	ElixirOutputUSDPer1M     float64 `json:"elixir_output_usd_per_1m"`
 	ContractorInputUSDPer1M  float64 `json:"contractor_input_usd_per_1m"`
@@ -122,12 +128,18 @@ func DefaultConfig(baseDir, societyName string) Config {
 		WeatherLon:               -122.2730,
 		FireworksBaseURL:         "https://api.fireworks.ai/inference/v1",
 		FireworksAPIKey:          os.Getenv("FIREWORKS_API_KEY"),
+		LowIntCitizenModel:       "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
 		BaseCitizenModel:         "accounts/fireworks/models/glm-5p3-flash",
+		HighIntCitizenModel:      "accounts/fireworks/models/glm-5p4",
 		ElixirSmartModel:         "accounts/fireworks/models/kimi-k3p1-pro",
 		ContractorKimiModel:      "accounts/fireworks/models/kimi-k3p1-pro",
 		ContractorGLMModel:       "accounts/fireworks/models/glm-5p4",
+		LowIntInputUSDPer1M:      0.15,
+		LowIntOutputUSDPer1M:     0.45,
 		BaseInputUSDPer1M:        0.25,
 		BaseOutputUSDPer1M:       0.75,
+		HighIntInputUSDPer1M:     0.90,
+		HighIntOutputUSDPer1M:    2.70,
 		ElixirInputUSDPer1M:      0.90,
 		ElixirOutputUSDPer1M:     2.70,
 		ContractorInputUSDPer1M:  0.90,

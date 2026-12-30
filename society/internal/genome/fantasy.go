@@ -338,7 +338,7 @@ var DefaultHouseCatalog = []HouseTemplate{
 	{ID: "golden-clearinghouse", Name: "Golden Clearinghouse", Kind: "merchant_dynasty", EstateTier: "merchant", VaultSeedCr: 1350, Motto: "Liquidity Never Sleeps", RivalryNote: "Pushes for low transaction friction and deep market books."},
 	{ID: "red-vial-syndicate", Name: "Red-Vial Syndicate", Kind: "merchant_dynasty", EstateTier: "merchant", VaultSeedCr: 1150, Motto: "Clarity Distilled", RivalryNote: "Lobbies to keep Alchemical Drafts affordable for working Guilds."},
 
-	// 4 Endowed Academic Colleges & Presses (scholarly, 65-145 lm + 6,000-7,500 lm endowments sustainable across 100+ cycles!)
+	// 4 Endowed Academic Colleges & Presses (scholarly, Ł65-Ł145 + Ł6,000-Ł7,500 endowments sustainable across 100+ cycles!)
 	{ID: "royal-astral-collegium", Name: "Royal Astral Collegium", Kind: "academic_college", EstateTier: "scholar", VaultSeedCr: 7500, Motto: "Test the Heavens Against the Ledger", RivalryNote: "Guards independent research funding from Patrician capture."},
 	{ID: "guild-of-scales", Name: "Guild of Scales & Numeracy", Kind: "academic_college", EstateTier: "scholar", VaultSeedCr: 6500, Motto: "Proof Before Proclamation", RivalryNote: "Refuses to endorse unverified fiscal arithmetic from any House."},
 	{ID: "luminous-stacks", Name: "Order of the Luminous Stacks", Kind: "academic_college", EstateTier: "scholar", VaultSeedCr: 5000, Motto: "Memory Is the Shield of Liberty", RivalryNote: "Fights information monopolies and demands open public chronicles."},
@@ -455,20 +455,20 @@ func BirthCreditsForCitizen(seed uint64, estateTier string, isHouseHead bool) in
 	switch estateTier {
 	case "patrician":
 		if isHouseHead {
-			return 950 + int64(rng.IntN(351)) // 950 - 1,300 lm
+			return 950 + int64(rng.IntN(351)) // Ł950 - Ł1,300
 		}
-		return 450 + int64(rng.IntN(451)) // 450 - 900 lm
+		return 450 + int64(rng.IntN(451)) // Ł450 - Ł900
 	case "merchant":
 		if isHouseHead {
-			return 420 + int64(rng.IntN(181)) // 420 - 600 lm
+			return 420 + int64(rng.IntN(181)) // Ł420 - Ł600
 		}
-		return 200 + int64(rng.IntN(221)) // 200 - 420 lm
+		return 200 + int64(rng.IntN(221)) // Ł200 - Ł420
 	case "scholar":
-		return 75 + int64(rng.IntN(76)) // 75 - 150 lm
+		return 75 + int64(rng.IntN(76)) // Ł75 - Ł150
 	case "artisan":
-		return 45 + int64(rng.IntN(66)) // 45 - 110 lm
+		return 45 + int64(rng.IntN(66)) // Ł45 - Ł110
 	default: // freeholder (poor/striver)
-		return 20 + int64(rng.IntN(46)) // 20 - 65 lm
+		return 20 + int64(rng.IntN(46)) // Ł20 - Ł65
 	}
 }
 
@@ -573,6 +573,7 @@ func RenderFantasySoulMD(c models.Citizen, race FantasyRace, prof ProfessionSpec
 ## Voice & Register
 - %s
 - **Ancestry Register:** %s (NEVER use broken grammar or cartoon accents.)
+- **Currency Notation:** Always write Lumen amounts with the Ł prefix symbol (e.g., Ł15, Ł250) — NEVER write "lm".
 - **Technical Mode:** When writing World Charters, auditing Treasury arithmetic, deriving proofs, or verifying sky data, drop theatrical flourishes and write with crisp analytical precision. Preserve my distinct voice in Town Hall prose.
 `, c.DisplayName,
 		race.Name, race.KinTitle, race.Ward, race.Lifespan, genderLabel,

@@ -896,6 +896,21 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		_ = fRows.Close()
 	}
 
+	// Recent public chat room engagement (last 10 Days): directly boosts Belonging, MentalHealth & Renown!
+	chatRecentCnt := map[string]int64{}
+	chatChannelsCnt := map[string]int64{}
+	if chRows, cerr := s.reader.QueryContext(ctx, `SELECT author_id, COUNT(*), COUNT(DISTINCT parlor_id) FROM parlor_messages WHERE tick >= ? GROUP BY author_id`, tick-10); cerr == nil {
+		for chRows.Next() {
+			var cid string
+			var cnt, chs int64
+			if chRows.Scan(&cid, &cnt, &chs) == nil {
+				chatRecentCnt[cid] = cnt
+				chatChannelsCnt[cid] = chs
+			}
+		}
+		_ = chRows.Close()
+	}
+
 	// Load all active citizens
 	type citRow struct {
 		id, houseID, estate string
@@ -933,11 +948,16 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 
 		// 1. Prosperity (log scale relative to society average net worth)
 		prosperity := clampScore(20 + 52*math.Log1p(math.Max(0, float64(nw)))/math.Log1p(avgNW*3.5))
-		// 2. Belonging (1:1 friendships + active shared projects)
-		belonging := clampScore(12 + math.Min(58, friendSum[c.id]*0.42) + math.Min(20, float64(friendCount[c.id])*4.5) + math.Min(15, float64(activeProj[c.id])*5.0))
-		// 3. Renown (endorsements, scroll sales, verified reviews, enacted bills, vanity & rare gear!)
+		// 2. Belonging (1:1 friendships + active shared projects + public chat room fellowship!)
+		chatBelonging := math.Min(24.0, float64(chatRecentCnt[c.id])*6.0)
+		if chatChannelsCnt[c.id] >= 2 {
+			chatBelonging += 4.0 // Multi-channel town square presence bonus!
+		}
+		belonging := clampScore(12 + math.Min(58, friendSum[c.id]*0.42) + math.Min(20, float64(friendCount[c.id])*4.5) + math.Min(15, float64(activeProj[c.id])*5.0) + chatBelonging)
+		// 3. Renown (endorsements, scroll sales, verified reviews, enacted bills, vanity & rare gear, chat presence!)
 		gearRenown := math.Min(12.0, float64(itemCnt[c.id])*3.0+float64(rareItemCnt[c.id])*4.0)
-		renown := clampScore(10 + 18*math.Log1p(float64(endsRec[c.id])) + 14*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + 16*math.Log1p(float64(billsPassed[c.id]*3)) + gearRenown)
+		chatRenown := math.Min(12.0, float64(chatRecentCnt[c.id])*3.0)
+		renown := clampScore(10 + 18*math.Log1p(float64(endsRec[c.id])) + 14*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + 16*math.Log1p(float64(billsPassed[c.id]*3)) + gearRenown + chatRenown)
 		// 4. Civic Agency (votes, arguments, proposals, leadership)
 		leadBonus := 0.0
 		if hasLeadership[c.id] {
@@ -994,6 +1014,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		if betsCnt[c.id] > 0 { modes++ }
 		if friendCount[c.id] > 0 { modes++ }
 		if orgPropsCnt[c.id] > 0 || eq > 0 { modes++ }
+		if chatRecentCnt[c.id] > 0 { modes++ }
 		diaryBoost := math.Min(16.0, float64(diaryCnt[c.id])*4.0)
 		if lt, ok := lastDiaryTick[c.id]; ok && lt > 0 {
 			age := tick - lt
@@ -1008,12 +1029,13 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		} else {
 			diaryBoost -= 14.0 // Never journaled -> Mental Health drag until they start reflecting
 		}
-		// Eating & drinking nourishment directly feeds into Mood & Mental Health!
+		// Eating & drinking nourishment + active chatroom socializing directly feed into Mood & Mental Health!
 		mealBoost := math.Min(22.0, float64(recentMealBoost[c.id])*0.85)
 		if lm, ok := lastMealTick[c.id]; !ok || lm <= 0 || tick-lm >= 2 {
 			mealBoost -= 10.0 // Hungry / undernourished mood dip after 2+ Days without a meal
 		}
-		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost)
+		chatMentalBoost := math.Min(12.0, float64(chatRecentCnt[c.id])*4.0)
+		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost + chatMentalBoost)
 
 		overall := clampScore((prosperity + belonging + renown + civicAgency + craftMastery + epistemicGrowth + security + autonomy + kinshipPride + mentalHealth) / 10.0)
 		snaps = append(snaps, HappinessSnapshot{

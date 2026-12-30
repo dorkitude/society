@@ -131,7 +131,7 @@ func cmdExpandFantasy(ctx context.Context, args []string) {
 		log.Fatalf("CRITICAL: ledger conservation check failed: %v", err)
 	}
 
-	fmt.Printf("Society %q expanded!\n  Upgraded Elders:   %d\n  New Citizens:      %d\n  Total Active:      %d\n  Houses/Colleges:   %d (vaults minted: %d lm)\n  Retainers Seeded:  %d\n  Birth Inheritances:%d lm\n  Treasury Top-Up:   %d lm\n  Conservation OK:   true\n",
+	fmt.Printf("Society %q expanded!\n  Upgraded Elders:   %d\n  New Citizens:      %d\n  Total Active:      %d\n  Houses/Colleges:   %d (vaults minted: Ł%d)\n  Retainers Seeded:  %d\n  Birth Inheritances:Ł%d\n  Treasury Top-Up:   Ł%d\n  Conservation OK:   true\n",
 		cfg.SocietyName, out.UpgradedElders, out.CreatedCitizens, out.TotalActive,
 		len(out.HouseEndowments), totalHouseMinted, out.RetainersSeeded, totalBirthMinted, *treasuryTopup)
 }

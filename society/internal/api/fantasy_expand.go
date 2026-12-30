@@ -259,7 +259,7 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Sustainable retainers: paid ONLY from the citizen's OWN House/Academic College vault (never overloading 1 vault!).
-		// At 10-12 lm per 8 cycles (~12 payouts over 100 ticks), a 6,500 lm College vault easily supports ~25-30 Fellows
+		// At Ł10-Ł12 per 8 cycles (~12 payouts over 100 ticks), a Ł6,500 College vault easily supports ~25-30 Fellows
 		// for 100+ ticks while leaving plenty of reserve for peer-review bounties!
 		if c.HouseID == "" || isHead {
 			continue

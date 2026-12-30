@@ -139,6 +139,15 @@ type CitizenAction struct {
 	MissiveID         string `json:"missive_id,omitempty"`
 	VentureID         string `json:"venture_id,omitempty"`
 	PromisedReturnPct int    `json:"promised_return_pct,omitempty"`
+
+	// Built-In Multi-Channel Public Chat Rooms (FREE to read, 0 AP up to 10 messages/turn!)
+	Channel   string `json:"channel,omitempty"`
+	ParlorID  string `json:"parlor_id,omitempty"`
+	Message   string `json:"message,omitempty"`
+	Topic     string `json:"topic,omitempty"`
+	Charter   string `json:"charter,omitempty"`
+	TargetID  string `json:"target_id,omitempty"`
+	ModAction string `json:"mod_action,omitempty"`
 }
 
 // TickSummary reports what occurred during a single global society tick (Day).
@@ -349,7 +358,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 			amt := r.cfg.UBIPerTick
 			reason := "CIVIC_UBI"
 			if largeRepublic {
-				// In the 250-citizen republic, UBI acts purely as a 2 lm subsistence floor for low-Lumen citizens (<40 lm),
+				// In a large republic, legacy UBI acted as a Ł2 subsistence floor for low-Lumen citizens (<Ł40),
 				// so citizens earn real wealth through scholarship, retainers, broadsheets, audits, and markets!
 				bal, berr := r.led.Balance(ctx, ledger.CitizenAccount(c.ID))
 				if berr != nil || bal >= 40 {
@@ -462,8 +471,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &digestRaw); err != nil {
 			return sum, fmt.Errorf("fetch town digest: %w", err)
 		}
-		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship & ventures ONCE per wave.
-		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage
+		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship, ventures & live chat ONCE per wave.
+		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
@@ -475,7 +484,9 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/parties", nil, &partyRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/leaks", nil, &leakRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
-		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
+		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw)
 
 		var wg sync.WaitGroup
 		for _, c := range wakeList[start:end] {
@@ -503,7 +514,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err != nil || potID == "" {
 			continue
 		}
-		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage
+		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &freshDigest); err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			continue
@@ -519,7 +530,9 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/parties", nil, &partyRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/leaks", nil, &leakRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
-		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw), skyReport, cloudCoverPct, tick)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
+		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw), skyReport, cloudCoverPct, tick)
 		if err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			sum.Errors = append(sum.Errors, fmt.Sprintf("chrono bonus wake %s: %v", c.ID, err))
@@ -691,6 +704,9 @@ type privateCitizen struct {
 	Genome         struct {
 		ModelID   string `json:"model_id"`
 		AdapterID string `json:"adapter_id"`
+		Stats     struct {
+			INT int `json:"INT"`
+		} `json:"stats"`
 	} `json:"genome"`
 	SoulMD        string          `json:"soul_md"`
 	WorldviewMD   string          `json:"worldview_md"`
@@ -791,7 +807,7 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage) string {
+func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage) string {
 	var sb strings.Builder
 	if len(calRaw) > 0 {
 		var cal struct {
@@ -1009,6 +1025,55 @@ func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, g
 			}
 		}
 	}
+
+	// Built-in Public Chat Rooms (FREE to read; posting up to 10 messages/turn costs 0 AP!)
+	var parlorsResp struct {
+		Parlors []struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Topic        string `json:"topic"`
+			MessageCount int    `json:"message_count"`
+		} `json:"parlors"`
+	}
+	var recentChatResp struct {
+		Messages []struct {
+			ParlorID     string `json:"parlor_id"`
+			ParlorName   string `json:"parlor_name"`
+			AuthorID     string `json:"author_id"`
+			AuthorHandle string `json:"author_handle"`
+			Body         string `json:"body"`
+			Tick         int64  `json:"tick"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(parlorsRaw, &parlorsResp)
+	_ = json.Unmarshal(recentChatRaw, &recentChatResp)
+	sb.WriteString("\n=== PUBLIC CHAT ROOMS (FREE TO READ · 0 AP TO POST UP TO 10 MESSAGES/TURN!) ===\n")
+	sb.WriteString("HAPPINESS BOOST: Chatting in public channels costs 0 AP (up to 10 messages/turn) and directly boosts your Belonging (up to +28), Mental Health (+12), Renown (+12), and builds 1:1 Friendships with neighbors active in that channel! Reply to others, pitch trades, gossip, organize coalitions, or recruit party/hangout partners!\n")
+	if len(parlorsResp.Parlors) > 0 {
+		var chList []string
+		for _, p := range parlorsResp.Parlors {
+			chList = append(chList, fmt.Sprintf("%s (%s, %d msgs)", p.Name, clipRunes(p.Topic, 40), p.MessageCount))
+		}
+		fmt.Fprintf(&sb, "Active Channels: %s\n", strings.Join(chList, " | "))
+	} else {
+		sb.WriteString("Active Channels: #hearth | #bourse | #assembly | #collegium | #sky-watch\n")
+	}
+	if len(recentChatResp.Messages) > 0 {
+		sb.WriteString("Latest Live Chat Messages (reply directly with @handle!):\n")
+		for _, m := range recentChatResp.Messages {
+			who := m.AuthorHandle
+			if who == "" {
+				who = m.AuthorID
+			}
+			chName := m.ParlorName
+			if chName == "" {
+				chName = "#" + m.ParlorID
+			}
+			fmt.Fprintf(&sb, "  [Day %d] %s @%s: %s\n", m.Tick, chName, who, clipRunes(m.Body, 160))
+		}
+	} else {
+		sb.WriteString("Chat Rooms are quiet right now — break the ice in #hearth, #bourse, #assembly, #collegium, or #sky-watch for 0 AP and earn instant Belonging + Renown + Mental Health boosts!\n")
+	}
 	return sb.String()
 }
 
@@ -1159,24 +1224,6 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		return false, fmt.Errorf("price multiplier: %w", err)
 	}
 
-	modelID := c.Genome.ModelID
-	if modelID == "" {
-		modelID = r.cfg.BaseCitizenModel
-	}
-	adapterID := c.Genome.AdapterID
-	inRate, outRate := r.cfg.BaseInputUSDPer1M, r.cfg.BaseOutputUSDPer1M
-	spendCat := ledger.SpendBaseTick
-	reasoningEffort := "low"
-	maxTokens := 2048
-	if hasElixir {
-		modelID = r.cfg.ElixirSmartModel
-		adapterID = ""
-		inRate, outRate = r.cfg.ElixirInputUSDPer1M, r.cfg.ElixirOutputUSDPer1M
-		spendCat = ledger.SpendPotion
-		reasoningEffort = "medium"
-		maxTokens = 4096
-	}
-
 	treasuryBal, _ := r.led.Balance(ctx, ledger.AccountTreasury)
 	elixirCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.ElixirPriceCredits)
 	libraryCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.BraveQueryPriceCredits)
@@ -1278,8 +1325,12 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	}
 	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/items", nil, &itemsResp)
 	var gearParts []string
+	equippedIntBonus := 0
 	for _, it := range itemsResp.Items {
 		if it.Equipped {
+			if bonus, ok := it.StatBonus["INT"]; ok {
+				equippedIntBonus += bonus
+			}
 			bStr := ""
 			if len(it.StatBonus) > 0 {
 				var bs []string
@@ -1291,6 +1342,9 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 			gearParts = append(gearParts, fmt.Sprintf("%s (%s/%s%s)", it.Name, it.Slot, it.Rarity, bStr))
 		}
 	}
+	effINT, effINTBreakdown := ComputeEffectiveINT(c.Genome.Stats.INT, equippedIntBonus, activePotions)
+	turnPlan := SelectTurnModel(r.cfg, effINT, effINTBreakdown, c.Genome.ModelID, c.Genome.AdapterID, hasElixir)
+	log.Printf("[tick %d] wake @%s effINT=%d (%s) -> %s effort=%s", tick, c.Handle, turnPlan.EffectiveINT, turnPlan.Breakdown, turnPlan.ModelID, turnPlan.ReasoningEffort)
 	gearSummary := "Simple everyday tunic (visit the boutique with buy_item for vanity clothes or rare mild stat gear!)"
 	if len(gearParts) > 0 {
 		gearSummary = strings.Join(gearParts, "; ")
@@ -1443,7 +1497,7 @@ Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Co
 %s%s
 === YOUR PERSONAL LEDGER, PACK & LAND HOLDINGS ===
 Citizen: %s (@%s) | People: %s | Profession: %s (%s) | Role: %s
-Personal Purse: Ł%d (Lumens) | Active Substances: %s
+Personal Purse: Ł%d (Lumens) | Active Substances: %s | Effective INT Today: %d (%s)
 Clothes & Equipped Gear: %s
 %s%sYour Open Charter Votes (do NOT re-cast same stance unless flipping on new evidence):
 %s
@@ -1459,22 +1513,22 @@ You have **%d Action Points (AP)** today! Spend them across an ordered multi-act
 		libraryCost, r.cfg.AdBaseCostCredits, elixirCost, r.cfg.ContractorJobBaseCost,
 		edictsText, dreamsText, activeModsBanner, worldModelText, todoText, flourishBuf.String(), householdSummary,
 		c.ID, c.Handle, c.Race, c.Profession, c.GuildName, c.Role, bal,
-		activeModsSummary, gearSummary, personalWorldBuf.String(), circleBuf.String(), clipRunes(string(myOpsRaw), 800), clipRunes(string(c.WorkingMemory), 600), clipRunes(c.WorldviewMD, 800),
+		activeModsSummary, turnPlan.EffectiveINT, turnPlan.Breakdown, gearSummary, personalWorldBuf.String(), circleBuf.String(), clipRunes(string(myOpsRaw), 800), clipRunes(string(c.WorkingMemory), 600), clipRunes(c.WorldviewMD, 800),
 		len(visibleInbox), string(inboxJSON),
 		apBudget, socName)
 
 	resp, err := r.llmCl.Complete(ctx, llm.CompletionRequest{
-		ModelID:         modelID,
-		AdapterID:       adapterID,
+		ModelID:         turnPlan.ModelID,
+		AdapterID:       turnPlan.AdapterID,
 		Messages:        []llm.Message{{Role: "system", Content: c.SoulMD + "\n\n" + citizenActionSystem}, {Role: "user", Content: userPrompt}},
-		MaxTokens:       maxTokens,
-		Temperature:     0.50,
+		MaxTokens:       turnPlan.MaxTokens,
+		Temperature:     turnPlan.Temperature,
 		JSONMode:        true,
-		ReasoningEffort: reasoningEffort,
-		SpendCategory:   spendCat,
+		ReasoningEffort: turnPlan.ReasoningEffort,
+		SpendCategory:   turnPlan.SpendCategory,
 		CitizenID:       c.ID,
-		InputUSDPer1M:   inRate,
-		OutputUSDPer1M:  outRate,
+		InputUSDPer1M:   turnPlan.InputUSDPer1M,
+		OutputUSDPer1M:  turnPlan.OutputUSDPer1M,
 	})
 	if err != nil {
 		return false, err
@@ -1497,11 +1551,14 @@ You have **%d Action Points (AP)** today! Spend them across an ordered multi-act
 		if aName == "" || aName == "noop" {
 			continue
 		}
-		// Cap peer reviews to 1/day and free diary reflections to 1/day!
+		// Cap peer reviews to 1/day, free diary reflections to 1/day, and free chat posts to 10/turn!
 		if aName == "review_scroll" && sess.peerReviewedToday {
 			continue
 		}
 		if aName == "write_diary" && sess.wroteDiaryToday {
+			continue
+		}
+		if (aName == "chat_post" || aName == "post_parlor" || aName == "send_chat" || aName == "parlor_message") && sess.chatSentToday >= 10 {
 			continue
 		}
 		cost, markVenue := actionAPCost(act, sess)
@@ -1894,8 +1951,8 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		}, &revOut); err != nil {
 			return false, err
 		}
-		// Pay +10 lm Peer-Review Bounty strictly from Royal Astral Collegium or Guild of Scales vaults (never draining Treasury!),
-		// and award author +20 lm Collegium Publication Grant upon reaching 2 independent verifications!
+		// Pay +Ł10 Peer-Review Bounty strictly from Royal Astral Collegium or Guild of Scales vaults (never draining Treasury!),
+		// and award author +Ł20 Collegium Publication Grant upon reaching 2 independent verifications!
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		if _, err := r.led.Transfer(cleanCtx, "house:royal-astral-collegium", ledger.CitizenAccount(c.ID), 10, "PEER_REVIEW_BOUNTY:"+act.ListingID, tick, "peer-rev-"+revOut.Review.ID); err != nil && errors.Is(err, ledger.ErrInsufficientFunds) {
 			_, _ = r.led.Transfer(cleanCtx, "house:guild-of-scales", ledger.CitizenAccount(c.ID), 10, "PEER_REVIEW_BOUNTY:"+act.ListingID, tick, "peer-rev-"+revOut.Review.ID)
@@ -1934,7 +1991,7 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/citizens/"+url.PathEscape(recipID)+"/inbox", map[string]any{
 			"kind":      "system",
 			"sender_id": c.ID,
-			"subject":   fmt.Sprintf("House Patronage Grant (+%d lm) from %s", act.Amount, circle.House.Name),
+			"subject":   fmt.Sprintf("House Patronage Grant (+Ł%d) from %s", act.Amount, circle.House.Name),
 			"body":      clipRunes(act.Reason, 500),
 		}, nil)
 		return true, nil
@@ -2099,7 +2156,7 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 			bType = "world_charter"
 		}
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "Charter: %s (%s, %s, %d lm | Yes=%d No=%d Defer=%d)\nFunding: %s\nSpec:\n%s\nArguments:\n",
+		fmt.Fprintf(&sb, "Charter: %s (%s, %s, Ł%d | Yes=%d No=%d Defer=%d)\nFunding: %s\nSpec:\n%s\nArguments:\n",
 			det.Bill.Title, bType, det.Bill.Status, det.Bill.EstimatedCredits, det.Bill.YesVotes, det.Bill.NoVotes, det.Bill.DeferVotes,
 			clipRunes(det.Bill.FundingDetail, 140), clipRunes(det.Bill.SpecMD, 450))
 		limit := len(det.Arguments)
@@ -2585,17 +2642,20 @@ func extractJSON(raw string) string {
 	return s
 }
 
-const citizenActionSystem = `You are waking up for one Day in this self-governing republic with 8 Action Points (AP) — or 12 AP if you drank a Hyper Elixir. There is NO free UBI; you must earn Lumens through work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, or scholarship, and eat regularly to stay well-fed and happy. Stay 100% in-world; never break immersion.
+const citizenActionSystem = `You are waking up for one Day in this self-governing republic with 8 Action Points (AP) — or 12 AP if you drank a Hyper Elixir. There is NO free UBI; you must earn Lumens through work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, or scholarship, and eat regularly to stay well-fed and happy. Always write Lumen amounts with the Ł prefix symbol (e.g., Ł15, Ł250) — NEVER write "lm". Stay 100% in-world; never break immersion.
 Respond ONLY with strict JSON containing an ordered Day Plan of actions fitting your AP budget:
 {"actions": [ ... ]}
 
 ACTION MENU & AP COSTS:
-[0 AP — Instant & Free Daily Reflection]
+[0 AP — FREE Chat Rooms (up to 10 msgs/turn!), Free Daily Diary & Instant Pack Eating]
+- {"action":"chat_post","channel":"hearth|bourse|assembly|collegium|sky-watch","body":"..."}  (FREE 0 AP — send up to 10 public chat messages per turn! Directly boosts Belonging up to +28, Mental Health +12, Renown +12, and grows 1:1 Friendships with neighbors active in that channel! Reply to others, gossip, advertise trades, or debate!)
 - {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary|scheming","title":"...","body":"..."}  (FREE 0 AP once/Day! Major +24 Mental Health boost; skipping 5+ Days causes -14 drag; your Dream-Weaver builds your night dreams from your 2 most recent diary entries!)
 - {"action":"eat_pack","item_code":"optional-food-code","companion_id":"optional"}  (Eat food from your backpack — 0 AP!)
 - Extra purchases at NPC Shops, Farmers'/Craft Market, or Merchant Ship Dock AFTER paying the 1 AP travel fee once today cost 0 AP!
 
-[1 AP — Quick Actions & Venue Travel]
+[1 AP — Quick Actions, Custom Chat Channels & Venue Travel]
+- {"action":"open_channel","topic":"...","charter":"..."}  (Create a new public topic chat channel and become its moderator!)
+- {"action":"moderate_channel","channel":"...","target_id":"cit-0042","mod_action":"silence|expel|restore","reason":"..."}  (Moderator tool in your channel)
 - {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|arrows_bundle|brass_refractor_telescope|hyper_elixir|elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (1 AP travel to Shop District once/day; scarce stock + supply/demand prices!)
 - {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (1 AP travel to Market once/day; fresh P2P farmer food!)
 - {"action":"sell_goods","item_code":"arrows_bundle|raw_hide|tanned_leather|hunters_cloak|river_trout|spring_morels|...","qty":2,"unit_price":6}  (List pack goods P2P at Market)

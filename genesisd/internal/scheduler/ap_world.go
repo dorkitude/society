@@ -21,6 +21,7 @@ type daySession struct {
 	visitedDock       bool
 	peerReviewedToday bool
 	wroteDiaryToday   bool
+	chatSentToday     int
 	cloudCoverPct     int
 }
 
@@ -32,8 +33,8 @@ func parseDayPlan(raw string) ([]CitizenAction, error) {
 		Actions []CitizenAction `json:"actions"`
 	}
 	if err := json.Unmarshal([]byte(cleaned), &multi); err == nil && len(multi.Actions) > 0 {
-		if len(multi.Actions) > 10 {
-			multi.Actions = multi.Actions[:10]
+		if len(multi.Actions) > 24 {
+			multi.Actions = multi.Actions[:24]
 		}
 		return multi.Actions, nil
 	}
@@ -55,6 +56,9 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 	case "write_diary":
 		// Evening diary reflection is 0 AP (free once per Day!) to strongly reward candid journaling!
 		return 0, func() { sess.wroteDiaryToday = true }
+	case "chat_post", "post_parlor", "send_chat", "parlor_message":
+		// Public chat room messages cost 0 AP (up to 10 free messages per turn!)
+		return 0, func() { sess.chatSentToday++ }
 
 	// Travel-once venues (1 AP travel, 0 AP per transaction!)
 	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion":
@@ -78,7 +82,8 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 		"read_charter", "read_bill", "search_archives", "rag_search",
 		"update_journal", "update_worldview", "update_working_memory",
 		"set_land_terms", "lease_land", "buy_land", "post_errand", "attend_party",
-		"skin_game", "buy_ad", "crowdfund_bill", "request_extension", "withdraw_bill":
+		"skin_game", "buy_ad", "crowdfund_bill", "request_extension", "withdraw_bill",
+		"open_channel", "open_parlor", "moderate_channel", "moderate_parlor":
 		return 1, nil
 
 	// 2 AP craft, labor, foraging, fishing, hunting, farming, stargazing (long-use!), hangouts & debate
@@ -108,6 +113,72 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 // Returns (handled, acted, err).
 func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circle citizenCircle, act CitizenAction, sess *daySession, tick int64) (bool, bool, error) {
 	switch strings.ToLower(strings.TrimSpace(act.Action)) {
+	case "chat_post", "post_parlor", "send_chat", "parlor_message":
+		ch := strings.TrimSpace(act.Channel)
+		if ch == "" {
+			ch = strings.TrimSpace(act.ParlorID)
+		}
+		if ch == "" {
+			ch = "hearth"
+		}
+		ch = strings.TrimPrefix(ch, "#")
+		body := strings.TrimSpace(act.Body)
+		if body == "" {
+			body = strings.TrimSpace(act.Message)
+		}
+		if body == "" {
+			body = strings.TrimSpace(act.Content)
+		}
+		if body == "" {
+			return true, false, fmt.Errorf("chat message body required")
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/parlors/"+url.PathEscape(ch)+"/messages", map[string]any{
+			"author_id": c.ID,
+			"body":      clipRunes(body, 1500),
+		}, nil)
+		return true, err == nil, err
+
+	case "open_channel", "open_parlor":
+		topic := strings.TrimSpace(act.Topic)
+		if topic == "" {
+			topic = strings.TrimSpace(act.Title)
+		}
+		if topic == "" {
+			topic = strings.TrimSpace(act.Channel)
+		}
+		charter := strings.TrimSpace(act.Charter)
+		if charter == "" {
+			charter = strings.TrimSpace(act.Body)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/parlors", map[string]any{
+			"citizen_id": c.ID,
+			"topic":      clipRunes(topic, 150),
+			"warden_id":  c.ID,
+			"charter":    clipRunes(charter, 400),
+		}, nil)
+		return true, err == nil, err
+
+	case "moderate_channel", "moderate_parlor":
+		ch := strings.TrimPrefix(strings.TrimSpace(act.Channel), "#")
+		if ch == "" {
+			ch = strings.TrimPrefix(strings.TrimSpace(act.ParlorID), "#")
+		}
+		target := strings.TrimSpace(act.TargetID)
+		if target == "" {
+			target = strings.TrimSpace(act.RecipientID)
+		}
+		modAct := strings.ToLower(strings.TrimSpace(act.ModAction))
+		if modAct == "" {
+			modAct = "silence"
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/parlors/"+url.PathEscape(ch)+"/moderation", map[string]any{
+			"actor_id":  c.ID,
+			"target_id": target,
+			"action":    modAct,
+			"reason":    clipRunes(act.Reason, 240),
+		}, nil)
+		return true, err == nil, err
+
 	case "eat_pack":
 		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/pack/eat", map[string]any{
 			"citizen_id":   c.ID,
