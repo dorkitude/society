@@ -46,6 +46,13 @@ var ItemCatalog = []ItemDef{
 	{Code: "stoics_jade_medallion", Name: "Stoic's Jade Medallion", Slot: "accessory", Rarity: "rare", Price: 60, StatBonus: map[string]int{"WIS": 1}, RenownLift: 6, Flavor: "Cool green stone worn beneath the collar as a quiet reminder of proportion (+1 WIS)."},
 	{Code: "amber_hearth_pendant", Name: "Hearth-Keeper's Amber Pendant", Slot: "accessory", Rarity: "rare", Price: 50, StatBonus: map[string]int{"EMP": 1}, RenownLift: 6, Flavor: "Warm honey-amber talisman associated with hospitality and fair mediation (+1 EMP)."},
 	{Code: "architects_calipers", Name: "Master Architect's Calipers", Slot: "possession", Rarity: "epic", Price: 120, StatBonus: map[string]int{"INT": 1, "PER": 1}, RenownLift: 12, Flavor: "Precision ivory-and-brass dividers handed down by master builders (+1 INT, +1 PER)."},
+
+	// Long-Use Scientific Tools & Player-Crafted Leather/Fur Garments
+	{Code: "brass_refractor_telescope", Name: "Brass Refractor Telescope", Slot: "possession", Rarity: "rare", Price: 48, StatBonus: map[string]int{"PER": 1}, RenownLift: 7, Flavor: "Long-tube brass achromatic telescope for detailed planetary, lunar, and deep-sky observation (2 AP long-use)."},
+	{Code: "hunters_cloak", Name: "Hand-Tanned Ranger's Cloak", Slot: "attire", Rarity: "vanity", Price: 28, StatBonus: map[string]int{"END": 1}, RenownLift: 5, Flavor: "Supple weatherproof leather cloak tanned and stitched by citizen craftspeople (+1 END)."},
+	{Code: "tanned_boots", Name: "Stitched Leather Field Boots", Slot: "attire", Rarity: "vanity", Price: 22, RenownLift: 4, Flavor: "Durable double-soled leather boots prized by farmers, foragers, and couriers."},
+	{Code: "fur_trimmed_mantle", Name: "Prime-Pelt Fur-Trimmed Mantle", Slot: "attire", Rarity: "rare", Price: 45, StatBonus: map[string]int{"CHA": 1}, RenownLift: 8, Flavor: "Luxurious winter mantle edged with prime wilderness pelts (+1 CHA)."},
+	{Code: "guild_leather_vest", Name: "Crafted Guild Leather Vest", Slot: "attire", Rarity: "vanity", Price: 24, RenownLift: 4, Flavor: "Pocketed workbench vest sewn from fine local leather."},
 }
 
 // LookupItem finds an item definition by code.

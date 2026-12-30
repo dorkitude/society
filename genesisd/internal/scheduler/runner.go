@@ -130,7 +130,15 @@ type CitizenAction struct {
 	ForSale    bool   `json:"for_sale,omitempty"`     // whether landowner lists parcel for sale
 	SalePrice  int64  `json:"sale_price,omitempty"`   // land parcel purchase price
 	FoodName   string `json:"food_name,omitempty"`    // P2P farm harvest food name
-	UnitPrice  int64  `json:"unit_price,omitempty"`   // P2P farm food unit price
+	UnitPrice  int64  `json:"unit_price,omitempty"`   // P2P farm food / goods unit price
+
+	// 8-AP Multi-Action World Systems (Crafts, Ship, Errands, Parties, Astronomy, Private DMs & Ventures)
+	Qty               int    `json:"qty,omitempty"`
+	ErrandID          string `json:"errand_id,omitempty"`
+	EventID           string `json:"event_id,omitempty"`
+	MissiveID         string `json:"missive_id,omitempty"`
+	VentureID         string `json:"venture_id,omitempty"`
+	PromisedReturnPct int    `json:"promised_return_pct,omitempty"`
 }
 
 // TickSummary reports what occurred during a single global society tick (Day).
@@ -390,18 +398,36 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		}
 	}
 
+	// Daily Land Tax (1 Ł/day per owned arable parcel -> Treasury) funds public governance without UBI printing!
+	var taxLandResp struct {
+		Parcels []struct {
+			ID      string `json:"id"`
+			OwnerID string `json:"owner_id"`
+		} `json:"parcels"`
+	}
+	if err := r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &taxLandResp); err == nil {
+		for _, lp := range taxLandResp.Parcels {
+			if lp.OwnerID == "" {
+				continue
+			}
+			_, _ = r.led.Transfer(ctx, ledger.CitizenAccount(lp.OwnerID), ledger.AccountTreasury, 1, "CIVIC_LAND_TAX:"+lp.ID, tick, fmt.Sprintf("land-tax:%s:%d", lp.ID, tick))
+		}
+	}
+
 	// 3c. Sample the society's secret real-world sky/weather once for this tick (no location names ever exposed).
 	socName := strings.TrimSpace(r.cfg.SocietyName)
 	if socName == "" {
 		socName = "the Republic"
 	}
 	skyReport := fmt.Sprintf("High Spire Sky-Watch [Day %d]: Clear and calm skies over %s.", tick, socName)
+	cloudCoverPct := 15
 	r.mu.Lock()
 	wo := r.weatherOr
 	r.mu.Unlock()
 	if wo != nil {
 		if obs, werr := wo.Current(ctx); werr == nil {
 			skyReport = obs.FormatForTick(tick)
+			cloudCoverPct = obs.CloudCoverPct
 		}
 	}
 
@@ -436,21 +462,27 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &digestRaw); err != nil {
 			return sum, fmt.Errorf("fetch town digest: %w", err)
 		}
-		// Fetch global corporations, predictions, NPC shops, land parcels & P2P farm stalls ONCE per wave.
-		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage
+		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship & ventures ONCE per wave.
+		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &landRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/farm-market", nil, &farmRaw)
-		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/calendar", nil, &calRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/goods", nil, &goodsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/errands", nil, &errRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/parties", nil, &partyRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/leaks", nil, &leakRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
+		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw)
 
 		var wg sync.WaitGroup
 		for _, c := range wakeList[start:end] {
 			wg.Add(1)
 			go func(cit privateCitizen, dig, extra string) {
 				defer wg.Done()
-				acted, err := r.wakeCitizen(ctx, cit, dig, extra, skyReport, tick)
+				acted, err := r.wakeCitizen(ctx, cit, dig, extra, skyReport, cloudCoverPct, tick)
 				mu.Lock()
 				sum.CitizensWoken++
 				if acted {
@@ -471,7 +503,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err != nil || potID == "" {
 			continue
 		}
-		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage
+		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &freshDigest); err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			continue
@@ -481,7 +513,13 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &landRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/farm-market", nil, &farmRaw)
-		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw), skyReport, tick)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/calendar", nil, &calRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/goods", nil, &goodsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/errands", nil, &errRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/parties", nil, &partyRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/leaks", nil, &leakRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
+		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw), skyReport, cloudCoverPct, tick)
 		if err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			sum.Errors = append(sum.Errors, fmt.Sprintf("chrono bonus wake %s: %v", c.ID, err))
@@ -753,8 +791,25 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMessage) string {
+func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw json.RawMessage) string {
 	var sb strings.Builder
+	if len(calRaw) > 0 {
+		var cal struct {
+			Date struct {
+				Formatted string `json:"formatted"`
+				Season    string `json:"season"`
+			} `json:"date"`
+			ShipDocked bool  `json:"ship_docked"`
+			NextShipIn int64 `json:"next_ship_in"`
+		}
+		if json.Unmarshal(calRaw, &cal) == nil && cal.Date.Formatted != "" {
+			shipNote := fmt.Sprintf("Merchant Galleon arrives in %d Days", cal.NextShipIn)
+			if cal.ShipDocked {
+				shipNote = "THE 7-DAY MERCHANT GALLEON IS DOCKED AT THE HARBOR TODAY! Sell arrows, hides, leather, garments, fish, truffles & pearls via sell_to_ship for gold!"
+			}
+			fmt.Fprintf(&sb, "\nCalendar & Harbor: %s (%s) | %s\n", cal.Date.Formatted, cal.Date.Season, shipNote)
+		}
+	}
 	if len(corpsRaw) > 0 {
 		var parsed struct {
 			Corporations []map[string]any `json:"corporations"`
@@ -850,10 +905,114 @@ func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw json.RawMe
 			}
 		}
 	}
+	if len(goodsRaw) > 0 {
+		var gp struct {
+			Goods []struct {
+				ID           string `json:"id"`
+				SellerHandle string `json:"seller_handle"`
+				ItemCode     string `json:"item_code"`
+				ItemName     string `json:"item_name"`
+				UnitPrice    int64  `json:"unit_price"`
+				QtyLeft      int    `json:"qty_left"`
+			} `json:"goods"`
+		}
+		if json.Unmarshal(goodsRaw, &gp) == nil && len(gp.Goods) > 0 {
+			sb.WriteString("\nP2P Craft & Commodity Market (Arrows, Hides, Leather, Fish, Mushrooms, Garments):\n")
+			for i, g := range gp.Goods {
+				if i >= 10 {
+					break
+				}
+				fmt.Fprintf(&sb, "- [%s] %s (%s) by @%s: Ł%d (%d left)\n", g.ID, g.ItemName, g.ItemCode, g.SellerHandle, g.UnitPrice, g.QtyLeft)
+			}
+		}
+	}
+	if len(errRaw) > 0 {
+		var ep struct {
+			Errands []struct {
+				ID            string `json:"id"`
+				PatronHandle  string `json:"patron_handle"`
+				ItemCode      string `json:"item_code"`
+				Qty           int    `json:"qty"`
+				RewardCredits int64  `json:"reward_credits"`
+				Description   string `json:"description"`
+			} `json:"errands"`
+		}
+		if json.Unmarshal(errRaw, &ep) == nil && len(ep.Errands) > 0 {
+			sb.WriteString("\nOpen Errand Bounties (Run for Richer Citizens -> Earn Lumens):\n")
+			for i, e := range ep.Errands {
+				if i >= 6 {
+					break
+				}
+				fmt.Fprintf(&sb, "- [%s] Patron @%s wants %dx %s — Reward Ł%d (%s)\n", e.ID, e.PatronHandle, e.Qty, e.ItemCode, e.RewardCredits, clipRunes(e.Description, 80))
+			}
+		}
+	}
+	if len(partyRaw) > 0 {
+		var pp struct {
+			Parties []struct {
+				ID         string   `json:"id"`
+				HostHandle string   `json:"host_handle"`
+				Title      string   `json:"title"`
+				Attendees  []string `json:"attendees"`
+				Tick       int64    `json:"tick"`
+			} `json:"parties"`
+		}
+		if json.Unmarshal(partyRaw, &pp) == nil && len(pp.Parties) > 0 {
+			sb.WriteString("\nActive Parties (1 AP to attend_party -> Boost Belonging & Friendships!):\n")
+			for i, p := range pp.Parties {
+				if i >= 5 {
+					break
+				}
+				fmt.Fprintf(&sb, "- [%s] %q hosted by @%s on Day %d (%d guests)\n", p.ID, p.Title, p.HostHandle, p.Tick, len(p.Attendees))
+			}
+		}
+	}
+	if len(ventRaw) > 0 {
+		var vp struct {
+			Ventures []struct {
+				ID                string `json:"id"`
+				PromoterHandle    string `json:"promoter_handle"`
+				Title             string `json:"title"`
+				PromisedReturnPct int    `json:"promised_return_pct"`
+				TotalRaised       int64  `json:"total_raised"`
+				MaturityTick      int64  `json:"maturity_tick"`
+				Status            string `json:"status"`
+			} `json:"ventures"`
+		}
+		if json.Unmarshal(ventRaw, &vp) == nil && len(vp.Ventures) > 0 {
+			sb.WriteString("\nPrivate Investment Ventures & Bonds:\n")
+			for i, v := range vp.Ventures {
+				if i >= 5 {
+					break
+				}
+				fmt.Fprintf(&sb, "- [%s] %q by @%s: promised +%d%% by Day %d (raised Ł%d, %s)\n", v.ID, v.Title, v.PromoterHandle, v.PromisedReturnPct, v.MaturityTick, v.TotalRaised, v.Status)
+			}
+		}
+	}
+	if len(leakRaw) > 0 {
+		var lp struct {
+			Leaks []struct {
+				SenderHandle    string `json:"sender_handle"`
+				RecipientHandle string `json:"recipient_handle"`
+				Subject         string `json:"subject"`
+				LeakNote        string `json:"leak_note"`
+				LeakedTick      int64  `json:"leaked_tick"`
+			} `json:"leaks"`
+		}
+		if json.Unmarshal(leakRaw, &lp) == nil && len(lp.Leaks) > 0 {
+			sb.WriteString("\nRecent Public Leaks & Whistleblower Exposés:\n")
+			for i, lk := range lp.Leaks {
+				if i >= 4 {
+					break
+				}
+				fmt.Fprintf(&sb, "- [Day %d] @%s leaked private missive from @%s (%q): %s\n", lk.LeakedTick, lk.RecipientHandle, lk.SenderHandle, lk.Subject, clipRunes(lk.LeakNote, 90))
+			}
+		}
+	}
 	return sb.String()
 }
 
-func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest, extraCivic, skyReport string, tick int64) (bool, error) {
+func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest, extraCivic, skyReport string, cloudCoverPct int, tick int64) (bool, error) {
 	var inboxResp struct {
 		Messages []struct {
 			ID      string `json:"id"`
@@ -966,13 +1125,20 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	}
 	hasElixir := false
 	hasPsych := false
+	hasHyper := false
 	for _, pk := range activePotions {
 		switch pk {
 		case ledger.PotionElixirOfInsight:
 			hasElixir = true
 		case ledger.PotionPsychedelicElixir:
 			hasPsych = true
+		case ledger.PotionHyperElixir:
+			hasHyper = true
 		}
+	}
+	apBudget := 8
+	if hasHyper {
+		apBudget = 12
 	}
 	activeModsSummary, activeModsBanner := describeActiveSubstances(activePotions)
 
@@ -1013,8 +1179,6 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 
 	treasuryBal, _ := r.led.Balance(ctx, ledger.AccountTreasury)
 	elixirCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.ElixirPriceCredits)
-	chronoCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.ChronoTonicPrice)
-	sightCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.SightDraughtPrice)
 	libraryCost, _ := r.led.InflatedPrice(ctx, month, r.cfg.BraveQueryPriceCredits)
 
 	// Build concise Three-Circle social/livelihood summary (House Hearth + Retainers + Peer-Review Bounties).
@@ -1155,21 +1319,95 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		}
 	}
 
+	// Fetch personal Backpack, Hunger, Owned/Leased Land Holdings & Astronomy Logs!
+	var worldState struct {
+		Date struct {
+			Formatted string `json:"formatted"`
+			Season    string `json:"season"`
+		} `json:"date"`
+		Pack []struct {
+			ItemCode string `json:"item_code"`
+			ItemName string `json:"item_name"`
+			Kind     string `json:"kind"`
+			Qty      int    `json:"qty"`
+		} `json:"pack"`
+		DaysSinceMeal int64 `json:"days_since_meal"`
+		OwnedParcels  []struct {
+			ID         string  `json:"id"`
+			Name       string  `json:"name"`
+			Fertility  float64 `json:"fertility"`
+			TenantID   string  `json:"tenant_id"`
+			RentPerDay int64   `json:"rent_per_day"`
+			ForSale    bool    `json:"for_sale"`
+			SalePrice  int64   `json:"sale_price"`
+		} `json:"owned_parcels"`
+		LeasedParcels []struct {
+			ID         string  `json:"id"`
+			Name       string  `json:"name"`
+			Fertility  float64 `json:"fertility"`
+			RentPerDay int64   `json:"rent_per_day"`
+		} `json:"leased_parcels"`
+		RecentAstronomy []struct {
+			InWorldDate string `json:"in_world_date"`
+			MoonPhase   string `json:"moon_phase"`
+		} `json:"recent_astronomy"`
+	}
+	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/world-state", nil, &worldState)
+	var personalWorldBuf strings.Builder
+	if worldState.Date.Formatted != "" {
+		fmt.Fprintf(&personalWorldBuf, "Calendar Date: %s (%s) | Action Points Today: %d AP\n", worldState.Date.Formatted, worldState.Date.Season, apBudget)
+	} else {
+		fmt.Fprintf(&personalWorldBuf, "Action Points Today: %d AP\n", apBudget)
+	}
+	if worldState.DaysSinceMeal >= 2 {
+		fmt.Fprintf(&personalWorldBuf, "HUNGER WARNING: You have not eaten in %d Days! Eat from pack (eat_pack, 0 AP), buy food, or forage/fish/hunt soon or your Mood & Vitality suffer!\n", worldState.DaysSinceMeal)
+	} else {
+		fmt.Fprintf(&personalWorldBuf, "Sustenance: Well-fed (last meal %d Day(s) ago).\n", worldState.DaysSinceMeal)
+	}
+	if len(worldState.Pack) > 0 {
+		var pItems []string
+		for _, pi := range worldState.Pack {
+			pItems = append(pItems, fmt.Sprintf("%dx %s [%s/%s]", pi.Qty, pi.ItemName, pi.ItemCode, pi.Kind))
+		}
+		fmt.Fprintf(&personalWorldBuf, "Your Backpack (0 AP to eat food from pack): %s\n", strings.Join(pItems, ", "))
+	} else {
+		personalWorldBuf.WriteString("Your Backpack: Empty (forage, fish, craft arrows, hunt, farm, or visit NPC shops/Farmers' Market!).\n")
+	}
+	if len(worldState.OwnedParcels) > 0 {
+		var oParts []string
+		for _, op := range worldState.OwnedParcels {
+			st := "unleased — you can farm_harvest or set_land_terms!"
+			if op.TenantID != "" {
+				st = fmt.Sprintf("leased to %s (+Ł%d/day rent)", op.TenantID, op.RentPerDay)
+			}
+			oParts = append(oParts, fmt.Sprintf("%s [%s, %.2fx, %s]", op.Name, op.ID, op.Fertility, st))
+		}
+		fmt.Fprintf(&personalWorldBuf, "YOUR OWNED LAND PARCELS (1 Ł/day civic land tax each): %s\n", strings.Join(oParts, "; "))
+	}
+	if len(worldState.LeasedParcels) > 0 {
+		var lParts []string
+		for _, lp := range worldState.LeasedParcels {
+			lParts = append(lParts, fmt.Sprintf("%s [%s, %.2fx, rent Ł%d/day]", lp.Name, lp.ID, lp.Fertility, lp.RentPerDay))
+		}
+		fmt.Fprintf(&personalWorldBuf, "YOUR LEASED FARM PARCELS: %s\n", strings.Join(lParts, "; "))
+	}
+
 	socName := strings.TrimSpace(r.cfg.SocietyName)
 	if socName == "" {
 		socName = "the Republic"
 	}
 	socUpper := strings.ToUpper(socName)
 	inboxJSON, _ := json.Marshal(visibleInbox)
-	userPrompt := fmt.Sprintf(`=== HIGH SPIRE SKY-WATCH (DAY %d) ===
+	userPrompt := fmt.Sprintf(`=== HIGH SPIRE SKY-WATCH (DAY %d — %s) ===
 %s
 
 === %s TOWN SQUARE GAZETTE ===
 %s%s
 
 === %s EXCHEQUER & CHARTER RULES ===
-Treasury: Ł%d (Lumens) | Assembly Passage: 75%% of active votes (20%% quorum) | Debate: 8 days (+4 extension if >=10%% request)
-Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Con-Brief Fee=+Ł%d, Passed Charter Reward=+Ł%d, Peer-Review Bounty=+Ł10, Great Library Time=Ł%d, Town Crier Ad>=Ł%d, Elixir of Starlight=Ł%d, Draught of Quickened Sand=Ł%d, Phial of Far-Sight (%d scryings)=Ł%d, Silent Artificers Great Work~Ł%d.
+Treasury: Ł%d (Lumens) | NO FREE UBI — earn Lumens via work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, peer reviews, or markets! Taxes: Ł1/day per owned land parcel + 5%% sales/export tax.
+Assembly Passage: 75%% of active votes (20%% quorum) | Debate: 8 days (+4 extension if >=10%% request)
+Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Con-Brief Fee=+Ł%d, Passed Charter Reward=+Ł%d, Peer-Review Bounty=+Ł10 (max 1/day), Great Library Time=Ł%d, Town Crier Ad>=Ł%d, Elixir of Starlight=Ł%d, Hyper Elixir (+4 AP)=Ł65, Silent Artificers Great Work~Ł%d.
 
 === SOLAR EDICTS OF PROVIDENCE ===
 %s
@@ -1185,11 +1423,11 @@ Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Co
 
 === YOUR HAPPINESS, FRIENDSHIPS & ORGANIZATIONS (LIFE GOAL: FLOURISH!) ===
 %s%s
-=== YOUR PERSONAL LEDGER & CIRCLE ===
+=== YOUR PERSONAL LEDGER, PACK & LAND HOLDINGS ===
 Citizen: %s (@%s) | People: %s | Profession: %s (%s) | Role: %s
 Personal Purse: Ł%d (Lumens) | Active Substances: %s
 Clothes & Equipped Gear: %s
-%sYour Open Charter Votes (do NOT re-cast same stance unless flipping on new evidence):
+%s%sYour Open Charter Votes (do NOT re-cast same stance unless flipping on new evidence):
 %s
 Personal Notes: %s
 Public Credo:
@@ -1197,24 +1435,22 @@ Public Credo:
 Unread Missives (%d):
 %s
 
-Your personal goal in life is to flourish and raise your Happiness across all 10 dimensions—grow your Net Worth (Purse + Business Equity), nourish your mood with meals & drinks (dine solo or with a friend!), deepen 1:1 friendships through shared projects (cosponsor_bill, joint_research, grant_org_equity) before bonds decay, earn renown, write optional diary reflections for Mental Health, and participate in your House or Business's internal proposals!
-Apothecary Elixirs: elixir_of_insight (Genius Potion 2x INT, Ł%d), liquid_courage (+6 WIL/+4 CHA/-5 INT/-4 WIS, Ł12), silver_tongue (+6 CHA/+4 EMP/-3 PER/-3 WIS, Ł14), iron_nerve (+6 END/+4 PER/-4 EMP/-2 CHA, Ł12), psychedelic_elixir (Astral Lotus Shamanic Trance & Divination, Ł22), chrono_tonic (Ł%d), sight_draught (Ł%d).
-Choose ONE concrete civic, scholarly, journalistic, social, dining, alchemical, agrarian, or commercial action right now as strict JSON. Stay 100%% in-world as a citizen of %s. If your Dream Log holds a vivid waking dream or shamanic omen, let it genuinely stir your intuition!`,
-		tick, skyReport, socUpper, sharedDigest, extraCivic, socUpper, treasuryBal, inflMult,
+You have **%d Action Points (AP)** today! Spend them across an ordered multi-action Day Plan `+"`{\"actions\":[...]}`"+` covering your work/craft/income, eating (0 AP from pack!), social life (2 AP hangouts, 4 AP parties, 1 AP private DMs), civic debates/votes, errands, hobbies (foraging, fishing, stargazing), or private dealings—consistent with your true personality, values, and 8 Game Traits. Stay 100%% in-world as a citizen of %s!`,
+		tick, worldState.Date.Formatted, skyReport, socUpper, sharedDigest, extraCivic, socUpper, treasuryBal, inflMult,
 		r.cfg.BillDepositCredits, r.cfg.ConBriefFeeCredits, r.cfg.PassedBillReward,
-		libraryCost, r.cfg.AdBaseCostCredits, elixirCost, chronoCost, r.cfg.SightDraughtCharges, sightCost, r.cfg.ContractorJobBaseCost,
+		libraryCost, r.cfg.AdBaseCostCredits, elixirCost, r.cfg.ContractorJobBaseCost,
 		edictsText, dreamsText, activeModsBanner, worldModelText, todoText, flourishBuf.String(), householdSummary,
 		c.ID, c.Handle, c.Race, c.Profession, c.GuildName, c.Role, bal,
-		activeModsSummary, gearSummary, circleBuf.String(), clipRunes(string(myOpsRaw), 800), clipRunes(string(c.WorkingMemory), 600), clipRunes(c.WorldviewMD, 800),
+		activeModsSummary, gearSummary, personalWorldBuf.String(), circleBuf.String(), clipRunes(string(myOpsRaw), 800), clipRunes(string(c.WorkingMemory), 600), clipRunes(c.WorldviewMD, 800),
 		len(visibleInbox), string(inboxJSON),
-		elixirCost, chronoCost, sightCost, socName)
+		apBudget, socName)
 
 	resp, err := r.llmCl.Complete(ctx, llm.CompletionRequest{
 		ModelID:         modelID,
 		AdapterID:       adapterID,
 		Messages:        []llm.Message{{Role: "system", Content: c.SoulMD + "\n\n" + citizenActionSystem}, {Role: "user", Content: userPrompt}},
 		MaxTokens:       maxTokens,
-		Temperature:     0.45,
+		Temperature:     0.50,
 		JSONMode:        true,
 		ReasoningEffort: reasoningEffort,
 		SpendCategory:   spendCat,
@@ -1226,23 +1462,70 @@ Choose ONE concrete civic, scholarly, journalistic, social, dining, alchemical, 
 		return false, err
 	}
 
-	var act CitizenAction
-	if err := json.Unmarshal([]byte(extractJSON(resp.Content)), &act); err != nil {
-		// Do NOT mark inbox messages read if LLM returned unparseable JSON so Inspirations/Library findings aren't lost!
-		return false, fmt.Errorf("parse citizen action json: %w", err)
+	plan, err := parseDayPlan(resp.Content)
+	if err != nil {
+		return false, fmt.Errorf("parse citizen day plan json: %w", err)
 	}
 
-	acted, actErr := r.executeAction(ctx, c, circle, act, hasElixir, activeModsSummary, tick)
-
-	// Always advance last_woken_tick on valid wake; advance last_action_tick ONLY when citizen truly acted (acted && actErr == nil)!
-	if actErr == nil || isDefinitiveRejection(actErr) {
-		_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/citizens/"+url.PathEscape(c.ID)+"/touch", map[string]any{
-			"tick":  tick,
-			"acted": acted && actErr == nil,
+	sess := &daySession{
+		apBudget:      apBudget,
+		cloudCoverPct: cloudCoverPct,
+	}
+	var anyActed bool
+	var lastErr error
+	var logParts []string
+	for _, act := range plan {
+		aName := strings.ToLower(strings.TrimSpace(act.Action))
+		if aName == "" || aName == "noop" {
+			continue
+		}
+		// Cap peer reviews to 1 per citizen per Day so peer-review bounties don't monopolize all 8 AP!
+		if aName == "review_scroll" && sess.peerReviewedToday {
+			continue
+		}
+		cost, markVenue := actionAPCost(act, sess)
+		if sess.apSpent+cost > sess.apBudget {
+			break
+		}
+		acted, aErr := r.executeActionWithSession(ctx, c, circle, act, sess, hasElixir, activeModsSummary, tick)
+		if aErr != nil {
+			lastErr = aErr
+			continue
+		}
+		if acted {
+			anyActed = true
+			sess.apSpent += cost
+			if markVenue != nil {
+				markVenue()
+			}
+			if aName == "review_scroll" {
+				sess.peerReviewedToday = true
+			}
+			logParts = append(logParts, fmt.Sprintf("%s(%dAP)", aName, cost))
+		}
+	}
+	if len(logParts) > 0 {
+		_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/world/ap-log", map[string]any{
+			"citizen_id": c.ID,
+			"ap_budget":  sess.apBudget,
+			"ap_spent":   sess.apSpent,
+			"summary":    strings.Join(logParts, " -> "),
 		}, nil)
 	}
 
-	// Mark delivered inbox messages read once action parsed & completed (or failed with deterministic 4xx).
+	actErr := lastErr
+	if anyActed {
+		actErr = nil
+	}
+	// Always advance last_woken_tick on valid wake; advance last_action_tick ONLY when citizen truly acted!
+	if actErr == nil || isDefinitiveRejection(actErr) {
+		_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/citizens/"+url.PathEscape(c.ID)+"/touch", map[string]any{
+			"tick":  tick,
+			"acted": anyActed,
+		}, nil)
+	}
+
+	// Mark delivered inbox messages read once plan parsed & completed (or failed with deterministic 4xx).
 	if len(inboxResp.Messages) > 0 && (actErr == nil || isDefinitiveRejection(actErr)) {
 		ids := make([]string, len(inboxResp.Messages))
 		for i, m := range inboxResp.Messages {
@@ -1250,7 +1533,7 @@ Choose ONE concrete civic, scholarly, journalistic, social, dining, alchemical, 
 		}
 		_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/citizens/"+url.PathEscape(c.ID)+"/inbox/read", map[string]any{"message_ids": ids}, nil)
 	}
-	return acted, actErr
+	return anyActed, actErr
 }
 
 func compactPredictions(raw json.RawMessage) string {
@@ -1276,6 +1559,13 @@ func compactPredictions(raw json.RawMessage) string {
 	}
 	out, _ := json.Marshal(map[string]any{"markets": kept})
 	return string(out)
+}
+
+func (r *Runner) executeActionWithSession(ctx context.Context, c privateCitizen, circle citizenCircle, act CitizenAction, sess *daySession, hasElixir bool, activeMods string, tick int64) (bool, error) {
+	if handled, acted, err := r.executeWorldAction(ctx, c, circle, act, sess, tick); handled {
+		return acted, err
+	}
+	return r.executeAction(ctx, c, circle, act, hasElixir, activeMods, tick)
 }
 
 func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle citizenCircle, act CitizenAction, hasElixir bool, activeMods string, tick int64) (bool, error) {
@@ -1530,6 +1820,9 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		case ledger.PotionPsychedelicElixir:
 			basePrice = 22
 			dur = 2
+		case ledger.PotionHyperElixir:
+			basePrice = 65
+			dur = 2
 		default:
 			return false, ledger.ErrInvalidPotion
 		}
@@ -1537,39 +1830,14 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		return err == nil, err
 
 	case "dine", "eat", "feast":
+		// Route dining through scarce NPC shop stock & dynamic supply/demand pricing!
 		mealKey := strings.ToLower(strings.TrimSpace(act.Meal))
 		if mealKey == "" {
 			mealKey = "hearth_stew"
 		}
-		type mealSpec struct {
-			name string
-			cost int64
-			mood int
-		}
-		menu := map[string]mealSpec{
-			"hearth_stew": {name: "Warm Hearth Stew & Crusty Bread", cost: 2, mood: 12},
-			"artisan_tea": {name: "Artisan Herbal Tea & Honey Cakes", cost: 4, mood: 15},
-			"tavern_ale":  {name: "Spiced Tavern Ale & Roast Platter", cost: 5, mood: 17},
-			"spiced_wine": {name: "Vintage Aurelian Spiced Wine & Cheese", cost: 8, mood: 21},
-			"fine_feast":  {name: "Grand Civic Banquet Feast", cost: 14, mood: 28},
-		}
-		sp, ok := menu[mealKey]
-		if !ok {
-			mealKey = "hearth_stew"
-			sp = menu[mealKey]
-		}
-		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, sp.cost, "TAVERN_MEAL:"+mealKey, tick, ""); err != nil {
-			return false, err
-		}
-		err := r.callSociety(ctx, http.MethodPost, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/dine", map[string]any{
-			"meal_kind":    mealKey,
-			"meal_name":    sp.name,
-			"cost_credits": sp.cost,
-			"companion_id": act.CompanionID,
-			"mood_delta":   sp.mood,
-			"notes":        act.Notes,
-		}, nil)
-		return err == nil, err
+		act.Action = "buy_shop"
+		act.ShopCode = mealKey
+		return r.executeAction(ctx, c, circle, act, hasElixir, activeMods, tick)
 
 	case "consult_great_library", "library_research", "brave_search":
 		if r.searcher == nil {
@@ -2087,6 +2355,10 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 			}, nil)
 		case "gear":
 			_ = r.callSociety(ctx, http.MethodPost, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/items", map[string]any{"item_code": it.Code}, nil)
+		case "supply":
+			_ = r.callSociety(ctx, http.MethodPost, "/api/v1/world/pack/add", map[string]any{
+				"citizen_id": c.ID, "item_code": it.Code, "item_name": it.Name, "kind": "supply", "qty": 2, "base_value": it.CurrentPrice,
+			}, nil)
 		case "elixir":
 			_ = r.led.ActivateShopPotion(ctx, c.ID, ledger.PotionKind(it.Code), tick, 2, 0)
 		}
@@ -2292,46 +2564,62 @@ func extractJSON(raw string) string {
 	return s
 }
 
-const citizenActionSystem = `You are waking up for one Day in this self-governing republic. Your goal is to flourish and increase your 10-dimension Happiness score (Prosperity/Net Worth, Belonging/1:1 Friendships, Renown, Civic Agency, Craft Mastery, Epistemic Growth, Security, Autonomy, Kinship Pride, Mental Health). Stay 100% in-world; never break fantasy immersion.
-Respond ONLY with strict JSON representing ONE action:
-- {"action":"noop"}
-- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary","title":"...","body":"..."}  (Optional private diary reflection — boosts Mental Health!)
-- {"action":"update_journal","page":"world_model|todo","content":"..."}  (Update your always-in-context "How I Think the World Works" notes or "Things I Need to Do" plan — boosts Epistemic Growth / Autonomy!)
-- {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|elixir_of_insight|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (Buy from scarce NPC shops — limited daily stock; high demand raises tomorrow's prices!)
-- {"action":"set_land_terms","parcel_id":"parcel-river-02","rent_per_day":5,"for_sale":true,"sale_price":140}  (Landowners set daily rent or list arable land for sale!)
-- {"action":"lease_land","parcel_id":"parcel-river-02"}  (Lease an unleased parcel to farm and pay daily rent to the landowner!)
-- {"action":"buy_land","parcel_id":"parcel-river-02"}  (Buy a for-sale land parcel outright from its owner!)
-- {"action":"farm_harvest","parcel_id":"parcel-river-02","food_name":"Fresh River Loaves & Apples","unit_price":4}  (Grow food on land you own or lease and sell directly to citizens!)
-- {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (Buy fresh P2P food directly from a citizen farmer — beats scarce NPC shop prices!)
-- {"action":"dine","meal":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast","companion_id":"optional-citizen-id","notes":"..."}  (Eat & drink to boost Mood; share w/ a friend for +12 bond!)
-- {"action":"buy_item","item_code":"star_thread_cloak|guild_crest_coat|aurelian_silk_sash|astrolabe_lapel_pin|silver_writing_desk|brass_orrery_box|obsidian_pipe|pocket_almanac|spectacles_of_assay|cowl_of_deduction|orators_clasp|signet_steady_hand|iron_weave_mantle|stoics_jade_medallion|amber_hearth_pendant|architects_calipers"}  (Vanity clothes/possessions or rare +1/+2 stat wearables!)
-- {"action":"improve_household","house_id":"...","upgrade_code":"stone_hearth|sunlit_gallery|deep_cistern|acoustic_timbering|vault_doors|herb_courtyard|granary_cellar|guest_wing|roof_buttressing|cloister_screens"}  (Head of Household only — upgrades 10 opaque household dimensions!)
-- {"action":"hire_architect","house_id":"...","architect_id":"optional"}  (Pay Ł15 for an Architect survey revealing your household's weakest dimensions & synergies!)
-- {"action":"read_charter","bill_id":"..."}
-- {"action":"search_archives","query":"..."}  (Search the Luminous Stacks' public & owned scrolls)
-- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}
-- {"action":"cosponsor_bill","bill_id":"...","rationale":"..."}  (1:1 joint project with bill proposer: +18 friendship bond!)
-- {"action":"post_argument","bill_id":"...","kind":"claim|evidence|counter_evidence|rebuttal|con_brief|amendment","title":"...","body":"...","citations":["..."]}
-- {"action":"endorse_argument","node_id":"..."}
+const citizenActionSystem = `You are waking up for one Day in this self-governing republic with 8 Action Points (AP) — or 12 AP if you drank a Hyper Elixir. There is NO free UBI; you must earn Lumens through work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, or scholarship, and eat regularly to stay well-fed and happy. Stay 100% in-world; never break immersion.
+Respond ONLY with strict JSON containing an ordered Day Plan of actions fitting your AP budget:
+{"actions": [ ... ]}
+
+ACTION MENU & AP COSTS:
+[0 AP — Instant]
+- {"action":"eat_pack","item_code":"optional-food-code","companion_id":"optional"}  (Eat food from your backpack — 0 AP!)
+- Extra purchases at NPC Shops, Farmers'/Craft Market, or Merchant Ship Dock AFTER paying the 1 AP travel fee once today cost 0 AP!
+
+[1 AP — Quick Actions & Venue Travel]
+- {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|arrows_bundle|brass_refractor_telescope|hyper_elixir|elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (1 AP travel to Shop District once/day; scarce stock + supply/demand prices!)
+- {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (1 AP travel to Market once/day; fresh P2P farmer food!)
+- {"action":"sell_goods","item_code":"arrows_bundle|raw_hide|tanned_leather|hunters_cloak|river_trout|spring_morels|...","qty":2,"unit_price":6}  (List pack goods P2P at Market)
+- {"action":"buy_goods","listing_id":"good-...","qty":1}  (Buy arrows, hides, leather, fish, mushrooms, or crafted clothes from peers!)
+- {"action":"sell_to_ship","item_code":"...","qty":2}  (When 7-Day Merchant Galleon is docked — export surplus goods for Lumens minus 5% export tax!)
+- {"action":"skin_game"}  (Skin raw_carcass from hunting -> raw_hide & prime_pelt!)
+- {"action":"send_dm","recipient_id":"cit-0042","title":"...","body":"..."}  (Sealed private 1:1 missive — friendship, strategy, coalition deals, or private proposals; note recipient can leak it!)
+- {"action":"pay_citizen","recipient_id":"cit-0042","amount":15,"reason":"..."}  (Direct private Lumen transfer to another citizen)
+- {"action":"org_transfer","org_id":"house:house-solis","recipient_id":"cit-0042","amount":25,"reason":"..."}  (Org leader vault disbursement — logged on org books)
+- {"action":"post_errand","item_code":"spiced_wine","qty":1,"amount":12,"description":"Fetch wine so I save AP"}  (Rich citizens hire others to run errands!)
+- {"action":"attend_party","event_id":"soc-..."}  (Attend an open party -> boosts Belonging & friendships!)
 - {"action":"set_opinion","bill_id":"...","stance":"support|oppose|defer|undecided","crux_condition":"...","triggering_node_id":"...","rationale":"...","crux_satisfied":true}
-- {"action":"request_extension","bill_id":"..."}
-- {"action":"withdraw_bill","bill_id":"..."}
-- {"action":"crowdfund_bill","bill_id":"...","amount":20}
+- {"action":"endorse_argument","node_id":"..."}
+- {"action":"read_charter","bill_id":"..."} | {"action":"search_archives","query":"..."}
+- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary","title":"...","body":"..."}
+- {"action":"update_journal","page":"world_model|todo","content":"..."}
+- {"action":"set_land_terms","parcel_id":"...","rent_per_day":5,"for_sale":true,"sale_price":140} | {"action":"lease_land","parcel_id":"..."} | {"action":"buy_land","parcel_id":"..."}
+- {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4} | {"action":"crowdfund_bill","bill_id":"...","amount":20}
+
+[2 AP — Crafts, Gathering, Labor, Hobbies, Social, Astronomy & Politics]
+- {"action":"labor_shift"}  (Guaranteed pure-labor wage shift: earns +Ł7 net + Ł1 civic tax!)
+- {"action":"craft_arrows"}  (Fletcher craft: makes 3-7 bundles of hunting arrows!)
+- {"action":"go_hunting"}  (Consumes 1 arrows_bundle -> randomized game meat + carcasses/pelts!)
+- {"action":"tan_leather"}  (Converts raw_hide or prime_pelt -> tanned_leather or fine_fur_pelt!)
+- {"action":"craft_garment","item_code":"hunters_cloak|tanned_boots|guild_leather_vest|fur_trimmed_mantle"}  (Tailors leather/fur into wearable/sellable clothes!)
+- {"action":"go_fishing"}  (Randomized river catch: trout, salmon, sturgeon, rare river pearls!)
+- {"action":"go_foraging"}  (Season-specific wild mushrooms, berries, herbs, or rare truffles!)
+- {"action":"farm_harvest","parcel_id":"...","food_name":"...","unit_price":4}  (Harvest crops on owned/leased parcel!)
+- {"action":"stargaze","notes":"My telescope notes on tonight's planets & moon..."}  (2 AP long-use telescope observation -> real sky telemetry logged to Astronomical Log!)
+- {"action":"hangout","partner_id":"cit-0042","title":"Tea & conversation","body":"..."}  (2 AP 1:1 hangout -> +20 friendship bond!)
+- {"action":"post_argument","bill_id":"...","kind":"claim|evidence|counter_evidence|rebuttal|con_brief|amendment","title":"...","body":"...","citations":["..."]}
+- {"action":"review_scroll","listing_id":"...","verdict":"verified|needs_revision","notes":"..."}  (Max 1/day, +Ł10 bounty)
 - {"action":"create_listing","kind":"dossier|red_team_audit|spec_consulting|knowledge_scroll|newsletter","title":"...","description":"...","content":"...","price_credits":15}
-- {"action":"joint_research","partner_id":"cit-0042","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15}  (1:1 co-authored work: +16 friendship bond!)
-- {"action":"buy_listing","listing_id":"..."}
-- {"action":"review_scroll","listing_id":"...","verdict":"verified|needs_revision","notes":"..."}  (Independent peer review earns +Ł10 bounty!)
-- {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4}
-- {"action":"buy_potion","potion_kind":"elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|chrono_tonic|sight_draught"}  (Mind-altering elixirs: Genius Potion 2x INT, Liquid Courage +6 WIL/-5 INT, Silver Tongue +6 CHA/-3 PER, Iron Nerve +6 END/-4 EMP, Astral Lotus Shamanic Trance & Divination!)
-- {"action":"consult_great_library","query":"..."}  (Scry the Great Library for outer-planar scholarship/physics/math/history)
+- {"action":"joint_research","partner_id":"cit-0042","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15}
+- {"action":"buy_listing","listing_id":"..."} | {"action":"cosponsor_bill","bill_id":"...","rationale":"..."}
+- {"action":"pitch_investment","title":"...","body":"...","promised_return_pct":25,"resolve_tick":160}  (Raise private investor capital)
+- {"action":"invest_venture","venture_id":"vent-...","amount":20}  (Invest Lumens in a peer's venture)
+- {"action":"leak_missive","missive_id":"pm-...","notes":"Exposing this private message publicly!"}  (Whistleblow a private DM!)
+- {"action":"consult_great_library","query":"..."} | {"action":"hire_architect","house_id":"..."} | {"action":"improve_household","house_id":"...","upgrade_code":"..."}
+- {"action":"open_prediction_market","corp_id":"...","question":"...","category":"weather|governance|economy","resolve_tick":160} | {"action":"place_bet","market_id":"...","side":"yes|no","amount":15} | {"action":"resolve_market","market_id":"...","outcome":"yes|no"}
+- {"action":"propose_org_action","org_id":"...","title":"...","body":"...","category":"strategy"} | {"action":"debate_org_proposal","proposal_id":"...","stance":"support|oppose","body":"..."} | {"action":"decide_org_proposal","proposal_id":"...","decision":"approved|vetoed","rationale":"..."}
+
+[3 AP — Major Undertakings]
+- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}
 - {"action":"charter_corporation","corp_name":"...","corp_purpose":"...","initial_capital":25}
-- {"action":"grant_org_equity","corp_id":"...","recipient_id":"cit-0042","shares_bps":2000}  (Founders only: grant business equity % to a partner -> +20 friendship bond & raises partner Net Worth!)
-- {"action":"open_prediction_market","corp_id":"...","question":"...","category":"weather|governance|economy","resolve_tick":155}
-- {"action":"place_bet","market_id":"...","side":"yes|no","amount":15}
-- {"action":"resolve_market","market_id":"...","outcome":"yes|no"}
-- {"action":"propose_org_action","org_id":"house:house-solis","title":"...","body":"...","category":"strategy|venture|dividend|alliance|policy_bloc"}  (Internal House or Business proposal)
-- {"action":"debate_org_proposal","proposal_id":"orgp-...","stance":"support|oppose|amend","body":"..."}  (Internal member debate)
-- {"action":"decide_org_proposal","proposal_id":"orgp-...","decision":"approved|vetoed","rationale":"..."}  (House Head or Business Founder top-down ruling!)
-- {"action":"house_grant","recipient_id":"cit-0042","amount":40,"reason":"..."}  (House/College Heads only)
-- {"action":"update_worldview","worldview_md":"...","paid_reflection":false}
-- {"action":"update_working_memory","working_memory":{"active_goals":["..."],"open_crux_locks":{},"recent_notes":["..."]}}`
+- {"action":"run_errand","errand_id":"err-..."}  (Deliver requested item to a richer patron -> earn their reward!)
+
+[4 AP — Social Spectacle]
+- {"action":"host_party","title":"Autumn Harvest Salon","body":"Music, food & fellowship for friends and neighbors!"}  (Boosts Belonging, Renown & friendships!)`

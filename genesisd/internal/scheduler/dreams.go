@@ -44,6 +44,9 @@ func describeActiveSubstances(potions []ledger.PotionKind) (string, string) {
 		case ledger.PotionChronoTonic:
 			tags = append(tags, "Chrono-Tonic (+4 END)")
 			lines = append(lines, "- **DRAUGHT OF QUICKENED SAND ACTIVE — +4 END:** Time moves crisply around you; you hold extra stamina for rapid action.")
+		case ledger.PotionHyperElixir:
+			tags = append(tags, "Hyper Elixir (+4 Action Points = 12 AP!)")
+			lines = append(lines, "- **HYPER ELIXIR ACTIVE — +4 BONUS ACTION POINTS (12 AP TODAY!):** Boundless energy surges through your limbs; you can pack 12 full Action Points of crafts, errands, social life, and politics into this single Day!")
 		}
 	}
 	if len(tags) == 0 {

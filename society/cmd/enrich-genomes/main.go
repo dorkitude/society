@@ -38,6 +38,12 @@ func main() {
 	}
 	defer db.Close()
 
+	var socName string
+	_ = db.QueryRow(`SELECT value FROM meta WHERE key = 'society_name'`).Scan(&socName)
+	if socName == "" {
+		socName = "the Republic"
+	}
+
 	rows, err := db.Query(`SELECT id, handle, display_name, role, race, house_id, house_name, estate_tier, profession, guild_name, genome_json FROM citizens ORDER BY id ASC`)
 	if err != nil {
 		log.Fatalf("query citizens: %v", err)
@@ -128,6 +134,7 @@ func main() {
 		g.BigFive = bf
 		g.DISC = disc
 		g.MBTI = mbti
+		g.GameTraits = genome.ComputeGameTraits(ordered, g.Lineage, bf, disc, stats, g.Sliders, g.Seed)
 		g.GeneBreakdown = breakdown
 
 		cit := models.Citizen{
@@ -151,7 +158,7 @@ func main() {
 				housePtr = &ht
 			}
 		}
-		newSoul := genome.RenderFantasySoulMD(cit, raceSpec, profSpec, housePtr, ordered, g.Lineage)
+		newSoul := genome.RenderFantasySoulMD(cit, raceSpec, profSpec, housePtr, ordered, g.Lineage, socName)
 		newGenomeBytes, err := json.Marshal(g)
 		if err != nil {
 			log.Fatalf("marshal genome %s: %v", r.id, err)

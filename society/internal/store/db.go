@@ -462,6 +462,9 @@ CREATE INDEX IF NOT EXISTS idx_scroll_reviews_listing ON scroll_reviews(listing_
 	if err := s.initCoreEconomySchema(ctx); err != nil {
 		return err
 	}
+	if err := s.initWorldSystemsSchema(ctx); err != nil {
+		return err
+	}
 	return s.migrateCitizenFantasyColumns(ctx)
 }
 

@@ -63,6 +63,7 @@ func TestFullCivilizationEndToEnd(t *testing.T) {
 	cfg.GenesisToken = token
 	cfg.InitialCitizens = 6
 	cfg.Seed = 20260101
+	cfg.UBIPerTick = 5
 
 	sup, err := watchdog.NewSupervisor(forkDir, dbPath, addr, cfg.SocietyBaseURL, token)
 	if err != nil {
@@ -357,11 +358,11 @@ func TestFullCivilizationEndToEnd(t *testing.T) {
 		t.Fatalf("expected 0 remaining in ESCROW after bill & market settlement, got %d", escrowBal)
 	}
 
-	// Verify paid_reflection actually debited credits from cit-0005!
+	// Verify paid_reflection (25) + daily civic land tax (1/parcel/day) debited credits from cit-0005!
 	bal5, _ := led.Balance(ctx, ledger.CitizenAccount("cit-0005"))
-	// Started 200 + 5 ticks * 5 UBI = 225 - 25 paid reflection = 200.
-	if bal5 != 200 {
-		t.Fatalf("expected cit-0005 balance=200 after 25-credit paid reflection, got %d", bal5)
+	// Started 200 + 5 ticks * 5 UBI = 225 - 25 paid reflection - land tax (3 parcels * 5 days = 15) = 185.
+	if bal5 != 185 {
+		t.Fatalf("expected cit-0005 balance=185 after 25-credit paid reflection + 15 land tax, got %d", bal5)
 	}
 
 	// Verify merged Go code exists in the live fork & server is healthy.

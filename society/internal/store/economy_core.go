@@ -86,8 +86,11 @@ var defaultNPCShopCatalog = []NPCShopItem{
 	{Code: "iron_nerve", ShopName: "Silver-Flask Apothecary", Name: "Iron-Nerve Tonic (Black Tea)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
 	{Code: "psychedelic_elixir", ShopName: "Silver-Flask Apothecary", Name: "Astral Lotus (Psychedelic Elixir)", Category: "elixir", BasePrice: 22, CurrentPrice: 22, DailyRestock: 3, StockRemaining: 3},
 	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion (Elixir of Insight)", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
+	{Code: "hyper_elixir", ShopName: "Silver-Flask Apothecary", Name: "Hyper Elixir (+4 Action Points)", Category: "elixir", BasePrice: 65, CurrentPrice: 65, DailyRestock: 2, StockRemaining: 2},
 
-	// Loom & Brass Boutique (Vanity & Rare Wearables — limited runs!)
+	// Loom & Brass Boutique (Vanity, Rare Wearables & Telescopes — limited runs!)
+	{Code: "brass_refractor_telescope", ShopName: "Loom & Brass Boutique", Name: "Brass Refractor Telescope (Stargazing Tool)", Category: "gear", BasePrice: 48, CurrentPrice: 48, DailyRestock: 2, StockRemaining: 2},
+	{Code: "arrows_bundle", ShopName: "Loom & Brass Boutique", Name: "Quiver of Hunting Arrows (NPC Backup Stock)", Category: "supply", BasePrice: 8, CurrentPrice: 8, DailyRestock: 4, StockRemaining: 4},
 	{Code: "star_thread_cloak", ShopName: "Loom & Brass Boutique", Name: "Star-Thread Velvet Cloak", Category: "gear", BasePrice: 18, CurrentPrice: 18, DailyRestock: 3, StockRemaining: 3},
 	{Code: "astrolabe_lapel_pin", ShopName: "Loom & Brass Boutique", Name: "Gilded Astrolabe Lapel Pin", Category: "gear", BasePrice: 15, CurrentPrice: 15, DailyRestock: 3, StockRemaining: 3},
 	{Code: "spectacles_of_assay", ShopName: "Loom & Brass Boutique", Name: "Spectacles of True Assay (+1 PER)", Category: "gear", BasePrice: 55, CurrentPrice: 55, DailyRestock: 1, StockRemaining: 1},

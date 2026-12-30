@@ -24,6 +24,8 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 		AddCount     int    `json:"add_count"`
 		Seed         uint64 `json:"seed"`
 		DefaultModel string `json:"default_model"`
+		Pool         string `json:"pool"`
+		SocietyName  string `json:"society_name"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -171,6 +173,16 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 
 	createdCount := 0
 	if toCreate > 0 {
+		socName := strings.TrimSpace(req.SocietyName)
+		if socName == "" {
+			socName = s.st.SocietyName(ctx)
+		}
+		idPrefix := "cit"
+		if len(existing) > 0 {
+			if p, _, ok := strings.Cut(existing[0].ID, "-"); ok && p != "" {
+				idPrefix = p
+			}
+		}
 		newCitizens := genome.GenerateCitizens(genome.GenerateOptions{
 			Seed:            req.Seed,
 			Count:           toCreate,
@@ -179,6 +191,9 @@ func (s *Server) handleFantasyExpand(w http.ResponseWriter, r *http.Request) {
 			ExistingHandles: usedHandles,
 			DefaultModel:    req.DefaultModel,
 			CreatedTick:     tick,
+			Pool:            req.Pool,
+			SocietyName:     socName,
+			IDPrefix:        idPrefix,
 		})
 		for _, c := range newCitizens {
 			if c.HouseID != "" && houseHeads[c.HouseID] == "" {

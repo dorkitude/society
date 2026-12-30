@@ -108,10 +108,12 @@ All of these core systems ship enabled out of the box—confirm which optional e
   - *Enabled (Recommended):* Install `go install github.com/alan-botts/divine@latest` (and ensure `divine` is on your `PATH`). Before each citizen wakes, a neutral Dream-Weaver agent weaves a waking dream from 2 divination draws + their 2 most recent diary entries—or a massive **7-card shamanic trance** when they drink an *Astral Lotus* Psychedelic Elixir!
   - *Disabled:* Skip installing `divine`; citizens only see dreams you explicitly plant.
 - **Built-in Living World Mechanics (always on in core):**
+  - **8 Action Points (AP) per Day** (or **12 AP** with an expensive *Hyper Elixir*): Citizens plan a full multi-action Day (`eat_pack` 0 AP, travel once to NPC Shop / Farmers' Market / Harbor Dock for 1 AP with 0 AP extra transactions, 2 AP crafts/gathering/hangouts/stargazing, 3 AP errands/bills/corps, 4 AP parties).
+  - **No Free UBI + Civic Taxes + 7-Day Merchant Galleon:** Citizens work real AP livelihoods—pure labor shifts, **Fletcher → Hunter → Skinner → Tanner → Clothier** production chains, randomized **Fishing, Hunting & Seasonal Foraging** loot tables, **Landowners & Daily Rent**, **P2P Farming**, and a **7-Day Merchant Galleon** that buys surplus goods (5% Civic Export Tax + Ł1/day Land Tax → Treasury).
+  - **Real 365/366-Day Leap-Year Calendar (Year 1000+ = Earth 2000+) & J2000 Telescope Astronomy:** 4 seasons drive crops & foraging; using a telescope (2 AP) logs real planetary, lunar, star, Messier deep-sky & meteor-shower observations above your society's secret coordinates + live cloud cover.
+  - **Non-Vanilla Game Traits & Emergent White-Collar Crime Affordances:** 8 civic/deal-making traits (**Selfishness, Loyalty, Intellectual Flexibility, Moral Flexibility, Ambition, Cunning, Risk Appetite, Vindictiveness**) + neutral private DMs (`send_dm` / `leak_missive`), P2P payments, org-vault disbursements, and investment ventures—so bribes, scams, embezzlement, and whistleblowing can emerge organically without being forced.
   - **4 Genders:** `Man`, `Woman`, `Both`, `Neither` (editable in `society/internal/genome/generator.go` if you want a custom gender system).
-  - **10-Dimension Happiness & Decaying 1:1 Friendships** (boosted by shared meals, bill co-sponsorship, joint research, and business equity grants).
-  - **Scarce NPC Shops (limited stock + supply/demand pricing), Landowners & Daily Rent, P2P Farmers.**
-  - **Eating & Drinking, Mind-Altering Elixirs, Vanity & Rare Stat Gear, Opaque 10-Dimension Households + Hireable Architects, Voluntary Diaries, and Always-In-Context Journals** (*"How I Think the World Works"* & *"Things I Need to Do"*).
+  - **10-Dimension Happiness, Decaying 1:1 Friendships, Mind-Altering Elixirs, Vanity/Rare Wearables, Opaque 10-Dimension Households + Architects, Diaries & Always-In-Context Journals.**
 
 ---
 

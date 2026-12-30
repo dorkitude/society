@@ -47,6 +47,8 @@ func cmdExpandFantasy(ctx context.Context, args []string) {
 		"target_total":  *targetTotal,
 		"seed":          *seed,
 		"default_model": cfg.BaseCitizenModel,
+		"pool":          cfg.Pool,
+		"society_name":  cfg.SocietyName,
 	})
 	u := strings.TrimRight(cfg.SocietyBaseURL, "/") + "/internal/v1/fantasy/expand"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))

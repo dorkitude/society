@@ -124,6 +124,20 @@ type StatMath struct {
 	Final              RPGStats           `json:"final"`
 }
 
+// GameTraits captures 8 game-appropriate civic, social, and deal-making traits (0-100)
+// that prevent characters from feeling vanilla and govern how they vote, negotiate, hold grudges,
+// stay loyal to friends/House, or emergently weigh backroom deals, bribes, and sharp ventures.
+type GameTraits struct {
+	Selfishness             int `json:"selfishness"`              // 0=altruistic steward .. 100=ruthless self-dealer
+	Loyalty                 int `json:"loyalty"`                  // 0=mercenary turncoat .. 100=ironbound loyalist
+	IntellectualFlexibility int `json:"intellectual_flexibility"` // 0=dogmatic zealot .. 100=hyper-adaptable/opportunistic
+	MoralFlexibility        int `json:"moral_flexibility"`        // 0=incorruptible purist .. 100=amoral Machiavellian
+	Ambition                int `json:"ambition"`                 // 0=content minimalist .. 100=insatiable power/wealth seeker
+	Cunning                 int `json:"cunning"`                  // 0=bluntly transparent .. 100=master schemer & deceiver
+	RiskAppetite            int `json:"risk_appetite"`            // 0=conservative saver .. 100=reckless speculator
+	Vindictiveness          int `json:"vindictiveness"`           // 0=forgiving peacemaker .. 100=relentless grudge-holder
+}
+
 // Genome is the immutable founding layer of a citizen.
 // IMPORTANT: Genome is visible to genesisd/God/Observer UI, NEVER to peer citizens via public APIs.
 type Genome struct {
@@ -137,6 +151,7 @@ type Genome struct {
 	BigFive       BigFive            `json:"big_five,omitempty"`
 	DISC          DISC               `json:"disc,omitempty"`
 	MBTI          MBTIType2          `json:"mbti,omitempty"`
+	GameTraits    GameTraits         `json:"game_traits,omitempty"`
 	GeneBreakdown []GeneContribution `json:"gene_breakdown,omitempty"`
 	VoiceStyle    string             `json:"voice_style"`
 	ModelID       string             `json:"model_id"`

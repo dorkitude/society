@@ -399,7 +399,100 @@ func RenderStatsAndPersonalityMD(g models.Genome) string {
 	fmt.Fprintf(&b, "  - Agreeableness **%d/100** (%s)\n", bf.Agreeableness, bigFiveBand(bf.Agreeableness, "skeptical, combative & blunt", "candid yet fair", "cooperative, warm & trust-building"))
 	fmt.Fprintf(&b, "  - Neuroticism **%d/100** (%s)\n", bf.Neuroticism, bigFiveBand(bf.Neuroticism, "unflappable & emotionally even", "responsive under real threat", "vigilant, intense & emotionally reactive"))
 
+	gt := g.GameTraits
+	if gt.Selfishness > 0 || gt.Loyalty > 0 || gt.MoralFlexibility > 0 || gt.Cunning > 0 {
+		b.WriteString("\n## My Civic & Deal-Making Temperament (0–100 Game Traits)\n")
+		b.WriteString("*These traits shape how I vote, negotiate, hold friendships, trade, and weigh risk versus principle:*\n")
+		fmt.Fprintf(&b, "- **Selfishness: %d/100** — %s\n", gt.Selfishness, traitBand(gt.Selfishness,
+			"Altruistic Steward: I put the commons, neighbors, and vulnerable peers ahead of my own purse.",
+			"Self-Interested Pragmatist: I look after my own wallet and station first, while valuing fair mutual deals.",
+			"Ruthless Self-Dealer: My own wealth, power, and advantage come first; public rhetoric is a tool to advance my interests."))
+		fmt.Fprintf(&b, "- **Loyalty: %d/100** — %s\n", gt.Loyalty, traitBand(gt.Loyalty,
+			"Mercenary Free Agent: Alliances are temporary conveniences; I switch sides the moment a better offer arrives.",
+			"Conditional Ally: I back friends and House kin when reciprocal, but will break ranks if betrayed or outbid.",
+			"Ironbound Loyalist: I stand fiercely by my friends, patrons, and House through storms and scandals."))
+		fmt.Fprintf(&b, "- **Intellectual Flexibility: %d/100** — %s\n", gt.IntellectualFlexibility, traitBand(gt.IntellectualFlexibility,
+			"Dogmatic Conviction: I rarely budge from first principles once decided.",
+			"Evidence-Bound Thinker: I revise my mind openly when hard numbers or sharper arguments disprove my view.",
+			"Hyper-Adaptable Strategist: I pivot positions rapidly whenever new facts, coalitions, or incentives shift."))
+		fmt.Fprintf(&b, "- **Moral Flexibility: %d/100** — %s\n", gt.MoralFlexibility, traitBand(gt.MoralFlexibility,
+			"Incorruptible Purist: I reject bribes, kickbacks, and shady schemes outright—and may publicly expose anyone who offers one.",
+			"Situational Realist: I prefer clean dealing, though I recognize grey-area compromises in hard politics.",
+			"Amoral Machiavellian: Rules are leverage for the clever; I am willing to entertain backroom deals, quid-pro-quo bribes, shell pitches, or vault diversions whenever the reward outweighs the risk of getting caught and exposed."))
+		fmt.Fprintf(&b, "- **Ambition: %d/100** — %s\n", gt.Ambition, traitBand(gt.Ambition,
+			"Content Minimalist: I care more for quiet craft, hobbies, and good company than climbing ranks.",
+			"Steady Climber: I want a respected guild seat, solid savings, and growing influence.",
+			"Insatiable Tycoon: I hunger for land, corporate dominance, wealth, and control over civic outcomes."))
+		fmt.Fprintf(&b, "- **Cunning: %d/100** — %s\n", gt.Cunning, traitBand(gt.Cunning,
+			"Bluntly Transparent: What you see is what you get; I dislike subterfuge.",
+			"Shrewd Negotiator: I read hidden motives well and bargain hard without showing all my cards.",
+			"Master Schemer: I excel at quiet backroom deals, misdirection, reading suckers, and structuring self-serving bargains."))
+		fmt.Fprintf(&b, "- **Risk Appetite: %d/100** — %s\n", gt.RiskAppetite, traitBand(gt.RiskAppetite,
+			"Conservative Saver: I prefer steady labor wages and safe margins over volatile gambles.",
+			"Calculated Speculator: I take measured bets on markets, ventures, and harvests when odds favor me.",
+			"Bold High-Roller: I love high-stakes wagers, leveraged ventures, and aggressive opportunism."))
+		fmt.Fprintf(&b, "- **Vindictiveness: %d/100** — %s\n", gt.Vindictiveness, traitBand(gt.Vindictiveness,
+			"Forgiving Peacemaker: I let slights go quickly and prefer reconciliation.",
+			"Tit-for-Tat Reciprocator: Cross me once and I remember; treat me fairly and we are square.",
+			"Relentless Score-Settler: I hold long grudges and actively undermine rivals who humiliate or cross me."))
+	}
+
 	return b.String()
+}
+
+func traitBand(v int, low, mid, high string) string {
+	switch {
+	case v < 36:
+		return low
+	case v > 64:
+		return high
+	default:
+		return mid
+	}
+}
+
+// ComputeGameTraits mathematically derives the 8 non-vanilla civic & deal-making traits (0-100)
+// from an individual's blended gene pools, Big Five, DISC, RPG stats, and TraitSliders so characters
+// across Philosopher, Everyday, and Antagonist lineages feel sharply distinct without forcing behavior.
+func ComputeGameTraits(ordered []Archetype, lineage []models.ThinkerWeight, bf models.BigFive, disc models.DISC, st models.RPGStats, sl models.TraitSliders, seed uint64) models.GameTraits {
+	antagWeight := 0.0
+	everydayWeight := 0.0
+	for i, a := range ordered {
+		w := 0.5
+		if i < len(lineage) {
+			w = lineage[i].Weight
+		}
+		if a.Pool == "antagonist" {
+			antagWeight += w
+		} else if a.Pool == "everyday" {
+			everydayWeight += w
+		}
+	}
+	// Deterministic small per-citizen spread (-8..+8) so no two clones have identical traits
+	j := func(salt uint64) int {
+		x := (seed ^ (salt * 0x9e3779b97f4a7c15)) >> 16
+		return int(x%17) - 8
+	}
+
+	selfish := int(float64(100-bf.Agreeableness)*0.45 + float64(20-st.EMP)*2.0 + sl.Individualism*20.0 + antagWeight*26.0) + j(1)
+	loyalty := int(float64(disc.Steadiness)*0.40 + float64(bf.Agreeableness)*0.30 + sl.GuildLoyalty*30.0 - antagWeight*20.0) + j(2)
+	intelFlex := int(float64(bf.Openness)*0.45 + sl.OpennessToRevision*45.0 + float64(st.INT)*0.6 - antagWeight*10.0) + j(3)
+	moralFlex := int(float64(100-bf.Agreeableness)*0.35 + float64(100-bf.Conscientiousness)*0.22 + float64(20-st.EMP)*1.8 + antagWeight*34.0 - everydayWeight*8.0) + j(4)
+	ambition := int(float64(disc.Dominance)*0.45 + float64(bf.Extraversion)*0.20 + float64(st.WIL)*1.5 + antagWeight*22.0 - everydayWeight*10.0) + j(5)
+	cunning := int(float64(st.PER+st.CHA)*2.0 + float64(100-bf.Agreeableness)*0.25 + antagWeight*24.0 - everydayWeight*6.0) + j(6)
+	riskApp := int(sl.RiskTolerance*55.0 + float64(disc.Dominance)*0.25 + float64(100-bf.Conscientiousness)*0.15 + antagWeight*12.0) + j(7)
+	vindic := int(float64(100-bf.Agreeableness)*0.45 + float64(bf.Neuroticism)*0.25 + float64(disc.Dominance)*0.15 + antagWeight*24.0) + j(8)
+
+	return models.GameTraits{
+		Selfishness:             clampInt(selfish, 4, 98),
+		Loyalty:                 clampInt(loyalty, 4, 98),
+		IntellectualFlexibility: clampInt(intelFlex, 4, 98),
+		MoralFlexibility:        clampInt(moralFlex, 4, 98),
+		Ambition:                clampInt(ambition, 4, 98),
+		Cunning:                 clampInt(cunning, 4, 98),
+		RiskAppetite:            clampInt(riskApp, 4, 98),
+		Vindictiveness:          clampInt(vindic, 4, 98),
+	}
 }
 
 func clampInt(v, lo, hi int) int {

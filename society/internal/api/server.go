@@ -118,6 +118,7 @@ func (s *Server) routes() {
 	s.registerFlourishingRoutes()
 	s.registerLivingRoutes()
 	s.registerCoreEconomyRoutes()
+	s.registerWorldSystemsRoutes()
 }
 
 func (s *Server) isGenesisAuth(r *http.Request) bool {

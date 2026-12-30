@@ -202,6 +202,7 @@ func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 		race := pickWeightedRace(crng)
 		sliders = applyRaceNudge(sliders, race.Nudge)
 		stats, statMath, bigFive, disc, mbti, breakdown := ComputePsychometricsAndStats(ordered, lineage, race.Name, crng)
+		gameTraits := ComputeGameTraits(ordered, lineage, bigFive, disc, stats, sliders, citizenSeed)
 
 		prof := pickWeightedProfession(crng)
 		role := pickRole(ordered, seqIdx, opts.StartOffset+opts.Count)
@@ -239,6 +240,7 @@ func GenerateCitizens(opts GenerateOptions) []models.Citizen {
 			BigFive:       bigFive,
 			DISC:          disc,
 			MBTI:          mbti,
+			GameTraits:    gameTraits,
 			GeneBreakdown: breakdown,
 			VoiceStyle:    voiceStyle,
 			ModelID:       opts.DefaultModel,

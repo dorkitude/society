@@ -137,7 +137,7 @@ func DefaultConfig(baseDir, societyName string) Config {
 		BraveCostPerQueryUSD:     0.005,
 		InitialTreasuryCredits:   10000,
 		InitialCitizenCredits:    100,
-		UBIPerTick:               5,
+		UBIPerTick:               0, // Replaced passive UBI with AP-driven labor, crafts, 7-day export ship & civic taxes!
 		ElixirPriceCredits:       40,
 		ChronoTonicPrice:         15,
 		SightDraughtPrice:        20,

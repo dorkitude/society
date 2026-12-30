@@ -20,6 +20,7 @@ const (
 	AccountTreasury    = "TREASURY"
 	AccountEscrow      = "ESCROW"
 	AccountSinkCompute = "SINK_COMPUTE"
+	AccountPortTrade   = "PORT_TRADE_EXPORT" // External trade galleon / export buyers (counter-booked against FED_ISSUANCE)
 )
 
 // CitizenAccount returns the canonical ledger account ID for a citizen.
@@ -38,13 +39,14 @@ const (
 	PotionSilverTongue      PotionKind = "silver_tongue"      // Velvet Absinthe: +6 CHA, +4 EMP, -3 PER, -3 WIS
 	PotionIronNerve         PotionKind = "iron_nerve"         // Black Tea of the Deep: +6 END, +4 PER, -4 EMP, -2 CHA
 	PotionPsychedelicElixir PotionKind = "psychedelic_elixir" // Astral Lotus: Shamanic Trance & Divination (7 divine draws, +8 PER, +6 WIS, -4 END)
+	PotionHyperElixir       PotionKind = "hyper_elixir"       // Hyper Elixir: +4 Action Points (12 AP instead of 8 AP!)
 )
 
 // AllPotionKinds lists every valid apothecary elixir/substance.
 func ValidPotionKind(k PotionKind) bool {
 	switch k {
 	case PotionElixirOfInsight, PotionChronoTonic, PotionSightDraught,
-		PotionLiquidCourage, PotionSilverTongue, PotionIronNerve, PotionPsychedelicElixir:
+		PotionLiquidCourage, PotionSilverTongue, PotionIronNerve, PotionPsychedelicElixir, PotionHyperElixir:
 		return true
 	default:
 		return false
@@ -224,14 +226,14 @@ CREATE INDEX IF NOT EXISTS idx_usd_spend_month ON usd_spend(month_key, category)
 	if _, err := l.writer.ExecContext(ctx, schema); err != nil {
 		return err
 	}
-	// Safely migrate older active_potions tables whose CHECK constraint only allowed the 3 original potions.
+	// Safely migrate older active_potions tables whose CHECK constraint does not yet allow hyper_elixir.
 	var tblSQL string
-	if err := l.writer.QueryRowContext(ctx, `SELECT COALESCE(sql, '') FROM sqlite_master WHERE type='table' AND name='active_potions'`).Scan(&tblSQL); err == nil && tblSQL != "" && !strings.Contains(tblSQL, "psychedelic_elixir") {
+	if err := l.writer.QueryRowContext(ctx, `SELECT COALESCE(sql, '') FROM sqlite_master WHERE type='table' AND name='active_potions'`).Scan(&tblSQL); err == nil && tblSQL != "" && !strings.Contains(tblSQL, "hyper_elixir") {
 		const mig = `
 CREATE TABLE active_potions_new (
 	id                TEXT PRIMARY KEY,
 	citizen_id        TEXT NOT NULL,
-	kind              TEXT NOT NULL CHECK (kind IN ('elixir_of_insight', 'chrono_tonic', 'sight_draught', 'liquid_courage', 'silver_tongue', 'iron_nerve', 'psychedelic_elixir')),
+	kind              TEXT NOT NULL CHECK (kind IN ('elixir_of_insight', 'chrono_tonic', 'sight_draught', 'liquid_courage', 'silver_tongue', 'iron_nerve', 'psychedelic_elixir', 'hyper_elixir')),
 	expires_at_tick   INTEGER NOT NULL,
 	remaining_charges INTEGER NOT NULL DEFAULT 0 CHECK (remaining_charges >= 0),
 	purchased_tick    INTEGER NOT NULL,
@@ -287,7 +289,7 @@ func (l *Ledger) Transfer(ctx context.Context, fromAccount, toAccount string, am
 		}
 	}
 
-	if fromAccount != AccountFedIssuance {
+	if fromAccount != AccountFedIssuance && fromAccount != AccountPortTrade {
 		var bal int64
 		if err := tx.QueryRowContext(ctx, `SELECT balance FROM accounts WHERE id = ?`, fromAccount).Scan(&bal); err != nil {
 			return "", err
