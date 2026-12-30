@@ -1165,21 +1165,21 @@ func (s *Store) GetCitizenFlourishingBrief(ctx context.Context, citizenID string
 		}
 	}
 
-	// Permanent Civic Honor Badges earned from passing/enacting bills!
+	// Permanent Civic Honor Badges earned from authoring Accepted/Live Proposals!
 	var bpCnt, codeCnt int
 	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE proposer_id = ? AND status IN ('passed','executing','enacted')`, citizenID).Scan(&bpCnt)
 	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE proposer_id = ? AND status = 'enacted' AND bill_type IN ('code_change','world_charter')`, citizenID).Scan(&codeCnt)
 	out.PassedBillsCount = bpCnt
 	switch {
 	case bpCnt >= 4:
-		out.Badges = append(out.Badges, fmt.Sprintf("👑 Grand Lawgiver (%d bills passed)", bpCnt))
+		out.Badges = append(out.Badges, fmt.Sprintf("👑 Grand Visionary (%d accepted proposals)", bpCnt))
 	case bpCnt >= 2:
-		out.Badges = append(out.Badges, fmt.Sprintf("⚖ Master Lawgiver (%d bills passed)", bpCnt))
+		out.Badges = append(out.Badges, fmt.Sprintf("⚖ Civic Builder (%d accepted proposals)", bpCnt))
 	case bpCnt == 1:
-		out.Badges = append(out.Badges, "🏛 Lawgiver (1 bill passed)")
+		out.Badges = append(out.Badges, "🏛 Founder of a Proposal (1 accepted)")
 	}
 	if codeCnt > 0 {
-		out.Badges = append(out.Badges, fmt.Sprintf("⚒ Architect of the Realm (%d enacted server law)", codeCnt))
+		out.Badges = append(out.Badges, fmt.Sprintf("⚒ World Builder (%d live world-upgrade proposal)", codeCnt))
 	}
 
 	// Top 5 friendships (noting decaying ones!)

@@ -1273,7 +1273,7 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	if len(flourish.Badges) > 0 {
 		fmt.Fprintf(&flourishBuf, "YOUR PERMANENT CIVIC HONOR BADGES: %s\n", strings.Join(flourish.Badges, " · "))
 	}
-	flourishBuf.WriteString("SUPREME CIVIC HONOR — PERMANENT LAWGIVER BADGE: Authoring a bill (`propose_charter`, 3 AP, refundable Ł20 deposit) that passes the 75%% Town Hall vote is the HIGHEST HONOR in the republic! You earn the permanent 🏛 Lawgiver badge (and ⚒ Architect of the Realm for enacted server-code laws!), +Ł60 Treasury award, and MASSIVE permanent Happiness boosts (+35 to +63 Renown, +25 Civic Agency, +15 Kinship Pride, +10 Mental Health). If you see a real problem, unfair tax, cartel, land bottleneck, or bold reform worth championing, draft and propose a bill!\n")
+	flourishBuf.WriteString("SUPREME CIVIC HONOR — PERMANENT PROPOSAL BADGE: Authoring a Proposal (`propose_charter`, 3 AP, refundable Ł20 deposit) that is ACCEPTED by the 75%% Town Hall vote is the HIGHEST HONOR in the republic! You earn a permanent Civic Honor Badge (🏛 Proposal Founder / ⚖ Civic Builder / 👑 Grand Visionary — plus ⚒ World Builder for live world-upgrade proposals!), +Ł60 Treasury award, and MASSIVE permanent Happiness boosts (+35 to +63 Renown, +25–35 Civic Agency, +15 Kinship Pride, +10 Mental Health). If you see a real problem, unfair tax, cartel, land bottleneck, or bold improvement worth championing, draft and submit a Proposal!\n")
 	if len(flourish.Friends) > 0 {
 		var fParts []string
 		for _, f := range flourish.Friends {
@@ -2704,7 +2704,7 @@ ACTION MENU & AP COSTS:
 - {"action":"propose_org_action","org_id":"...","title":"...","body":"...","category":"strategy"} | {"action":"debate_org_proposal","proposal_id":"...","stance":"support|oppose","body":"..."} | {"action":"decide_org_proposal","proposal_id":"...","decision":"approved|vetoed","rationale":"..."}
 
 [3 AP — Major Undertakings & Supreme Civic Honor]
-- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}  (Refundable Ł20 deposit -> Passing earns the permanent 🏛 Lawgiver / ⚒ Architect of the Realm badge, +Ł60 Treasury award, and MASSIVE permanent Renown +35–63 & Civic Agency +25–35 boosts!)
+- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}  (Submit a new Town Hall Proposal! Refundable Ł20 deposit -> Accepted proposals earn a permanent Civic Honor Badge — 🏛 Proposal Founder / ⚖ Civic Builder / ⚒ World Builder — +Ł60 Treasury award, and MASSIVE permanent Renown +35–63 & Civic Agency +25–35 boosts!)
 - {"action":"charter_corporation","corp_name":"...","corp_purpose":"...","initial_capital":25}
 - {"action":"run_errand","errand_id":"err-..."}  (Deliver requested item to a richer patron -> earn their reward!)
 
