@@ -30,8 +30,8 @@
 
 ### 1. Build `genesisd`
 ```bash
-git clone https://github.com/dorkitude/self-governed-society.git
-cd self-governed-society
+git clone https://github.com/dorkitude/society.git
+cd society
 cd genesisd && go build -o ../bin/genesisd ./cmd/genesisd && cd ..
 ```
 
