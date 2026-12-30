@@ -72,6 +72,7 @@ type ProposeBillInput struct {
 	IsDivineDecree   bool                 `json:"is_divine_decree"`
 	PotionEnhanced   bool                 `json:"potion_enhanced"`
 	ActiveMods       string               `json:"active_mods"`
+	ChallengeID      string               `json:"challenge_id,omitempty"` // Optional parent problem_seeking challenge for bill_type="solution"
 }
 
 // ProposeBill validates funding rules, creates a bill atomically with RAG & inbox records,
@@ -144,10 +145,17 @@ func (e *Engine) ProposeBill(ctx context.Context, in ProposeBillInput, tick int6
 			if err := requireActiveCitizenTx(ctx, tx, in.ProposerID); err != nil {
 				return err
 			}
-			// Cap concurrent open floor bills so a 250-citizen Assembly debates deeply instead of spamming.
-			var openCount int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE status IN ('blind_opening', 'debating', 'voting')`).Scan(&openCount); err == nil && openCount >= 10 {
-				return fmt.Errorf("%w: Assembly floor already holds %d open charters; debate, amend, or vote on existing charters first", ErrInvalidBill, openCount)
+			if in.BillType == models.BillTypeProblemSeeking {
+				var openChallenges int
+				if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE status = 'seeking_solutions'`).Scan(&openChallenges); err == nil && openChallenges >= 8 {
+					return fmt.Errorf("%w: %d open Challenges are already seeking solutions; join their Thinking Rooms or propose a Solution first", ErrInvalidBill, openChallenges)
+				}
+			} else {
+				// Cap concurrent open floor bills so a 250-citizen Assembly debates deeply instead of spamming.
+				var openCount int
+				if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bills WHERE status IN ('blind_opening', 'debating', 'voting')`).Scan(&openCount); err == nil && openCount >= 10 {
+					return fmt.Errorf("%w: Assembly floor already holds %d open charters; debate, amend, or vote on existing charters first", ErrInvalidBill, openCount)
+				}
 			}
 		}
 
@@ -182,6 +190,10 @@ func (e *Engine) ProposeBill(ctx context.Context, in ProposeBillInput, tick int6
 			}
 			bill.ConBriefSubmitted = true
 			bill.DebateEndTick = useTick
+		} else if bill.BillType == models.BillTypeProblemSeeking {
+			bill.Status = models.BillStatusSeekingSolutions
+			bill.ConBriefSubmitted = true
+			bill.DebateEndTick = useTick + MaxDebateTicks
 		} else {
 			skepticID, err := pickSkepticTx(ctx, tx, in.ProposerID, useTick)
 			if err != nil {
@@ -328,7 +340,7 @@ func (e *Engine) PostArgument(ctx context.Context, in PostArgumentInput, tick in
 			}
 			return err
 		}
-		if status != string(models.BillStatusBlindOpening) && status != string(models.BillStatusDebating) {
+		if status != string(models.BillStatusBlindOpening) && status != string(models.BillStatusDebating) && status != string(models.BillStatusSeekingSolutions) {
 			return fmt.Errorf("%w: bill status is %s", ErrBillClosed, status)
 		}
 
@@ -1455,7 +1467,8 @@ func scanTransition(r scanner) (models.OpinionTransition, error) {
 func validBillType(t models.BillType) bool {
 	switch t {
 	case models.BillTypeCodeChange, models.BillTypeBudget, models.BillTypePolicy,
-		models.BillTypeResearchExperiment, models.BillTypeBirthCitizen, models.BillTypeDivineDecree:
+		models.BillTypeResearchExperiment, models.BillTypeProblemSeeking, models.BillTypeSolution,
+		models.BillTypeBirthCitizen, models.BillTypeDivineDecree:
 		return true
 	default:
 		return false

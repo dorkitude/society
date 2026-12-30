@@ -899,10 +899,10 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		_ = fRows.Close()
 	}
 
-	// Recent public chat room engagement (last 10 Days): directly boosts Belonging, MentalHealth & Renown!
+	// Recent public chat room engagement (last 4 Days — tightened so 0-AP chat alone can't peg Belonging at 98!):
 	chatRecentCnt := map[string]int64{}
 	chatChannelsCnt := map[string]int64{}
-	if chRows, cerr := s.reader.QueryContext(ctx, `SELECT author_id, COUNT(*), COUNT(DISTINCT parlor_id) FROM parlor_messages WHERE tick >= ? GROUP BY author_id`, tick-10); cerr == nil {
+	if chRows, cerr := s.reader.QueryContext(ctx, `SELECT author_id, COUNT(*), COUNT(DISTINCT parlor_id) FROM parlor_messages WHERE tick >= ? GROUP BY author_id`, tick-4); cerr == nil {
 		for chRows.Next() {
 			var cid string
 			var cnt, chs int64
@@ -914,20 +914,68 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		_ = chRows.Close()
 	}
 
+	// Rolling recent activity windows (keeps Happiness alive & requires 1-2 meaningful actions near-daily to stay high!)
+	recentPaidAP := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COALESCE(SUM(ap_spent),0) FROM day_ap_logs WHERE tick >= %d GROUP BY citizen_id`, tick-2))
+	lastActiveAPTick := loadIntMap(`SELECT citizen_id, COALESCE(MAX(tick),0) FROM day_ap_logs WHERE ap_spent >= 2 GROUP BY citizen_id`)
+	recentLifeActs := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM life_activity_log WHERE tick >= %d GROUP BY citizen_id`, tick-3))
+	recentCraftActs := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM life_activity_log WHERE category IN ('craft','homestead','gathering','profession') AND tick >= %d GROUP BY citizen_id`, tick-4))
+	recentCultureActs := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM life_activity_log WHERE category IN ('culture','civic','gift') AND tick >= %d GROUP BY citizen_id`, tick-5))
+	recentBathTick := loadIntMap(`SELECT citizen_id, COALESCE(MAX(tick),0) FROM bathhouse_visits GROUP BY citizen_id`)
+	bundleDonCnt := loadIntMap(`SELECT citizen_id, COUNT(*) FROM civic_bundle_donations GROUP BY citizen_id`)
+	recentArgsCnt := loadIntMap(fmt.Sprintf(`SELECT author_id, COUNT(*) FROM argument_nodes WHERE created_tick >= %d GROUP BY author_id`, tick-5))
+	recentVotesCnt := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM opinions WHERE updated_tick >= %d GROUP BY citizen_id`, tick-5))
+	recentRevsCnt := loadIntMap(fmt.Sprintf(`SELECT reviewer_id, COUNT(*) FROM scroll_reviews WHERE tick >= %d GROUP BY reviewer_id`, tick-5))
+	petLoyalty := loadIntMap(`SELECT owner_id, loyalty FROM citizen_pets`)
+	childrenCnt := map[string]int64{}
+	if chldRows, cerr := s.reader.QueryContext(ctx, `SELECT parent_a_id, parent_b_id FROM citizens WHERE parent_a_id != '' OR parent_b_id != ''`); cerr == nil {
+		for chldRows.Next() {
+			var pa, pb string
+			if chldRows.Scan(&pa, &pb) == nil {
+				if pa != "" { childrenCnt[pa]++ }
+				if pb != "" { childrenCnt[pb]++ }
+			}
+		}
+		_ = chldRows.Close()
+	}
+	romanceAff := map[string]float64{}
+	marriedSet := map[string]bool{}
+	if romRows, rerr := s.reader.QueryContext(ctx, `SELECT citizen_a, citizen_b, affection, status, last_interaction_tick FROM citizen_romances WHERE status != 'parted'`); rerr == nil {
+		for romRows.Next() {
+			var a, b, st string
+			var aff float64
+			var lt int64
+			if romRows.Scan(&a, &b, &aff, &st, &lt) == nil {
+				// Gentle romance freshness decay if neglected > 6 days
+				eff := aff
+				if tick-lt > 6 {
+					eff = math.Max(10, aff-float64(tick-lt-6)*3.0)
+				}
+				if eff > romanceAff[a] { romanceAff[a] = eff }
+				if eff > romanceAff[b] { romanceAff[b] = eff }
+				if st == "married" || st == "partnered" {
+					marriedSet[a] = true
+					marriedSet[b] = true
+				}
+			}
+		}
+		_ = romRows.Close()
+	}
+
 	// Load all active citizens
 	type citRow struct {
 		id, houseID, estate string
 		lastAction          int64
 		wvEdits             int
+		ageYears            int
 	}
 	var cits []citRow
-	cRows, err := s.reader.QueryContext(ctx, `SELECT id, house_id, estate_tier, last_action_tick, worldview_edits_in_window FROM citizens WHERE status = 'active'`)
+	cRows, err := s.reader.QueryContext(ctx, `SELECT id, house_id, estate_tier, last_action_tick, worldview_edits_in_window, COALESCE(age_years, 24) FROM citizens WHERE status = 'active'`)
 	if err != nil {
 		return 0, err
 	}
 	for cRows.Next() {
 		var r citRow
-		if err := cRows.Scan(&r.id, &r.houseID, &r.estate, &r.lastAction, &r.wvEdits); err == nil {
+		if err := cRows.Scan(&r.id, &r.houseID, &r.estate, &r.lastAction, &r.wvEdits, &r.ageYears); err == nil {
 			cits = append(cits, r)
 		}
 	}
@@ -949,113 +997,147 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		eq := equityVal[c.id]
 		nw := liq + eq
 
-		// 1. Prosperity (log scale relative to society average net worth)
-		prosperity := clampScore(20 + 52*math.Log1p(math.Max(0, float64(nw)))/math.Log1p(avgNW*3.5))
-		// 2. Belonging (1:1 friendships + active shared projects + public chat room fellowship!)
-		chatBelonging := math.Min(24.0, float64(chatRecentCnt[c.id])*6.0)
-		if chatChannelsCnt[c.id] >= 2 {
-			chatBelonging += 4.0 // Multi-channel town square presence bonus!
+		// Daily engagement decay: keeping happiness thriving requires doing >= 1-2 meaningful actions near-daily!
+		// Idle/passive drag grows each day without meaningful AP engagement.
+		idleDays := int64(0)
+		if lt := lastActiveAPTick[c.id]; lt > 0 && tick > lt {
+			idleDays = tick - lt
+		} else if c.lastAction > 0 && tick > c.lastAction {
+			idleDays = tick - c.lastAction
 		}
-		belonging := clampScore(12 + math.Min(58, friendSum[c.id]*0.42) + math.Min(20, float64(friendCount[c.id])*4.5) + math.Min(15, float64(activeProj[c.id])*5.0) + chatBelonging)
-		// 3. Renown (endorsements, scroll sales, verified reviews, MASSIVE Lawgiver badge honor, vanity & rare gear, chat presence!)
-		gearRenown := math.Min(12.0, float64(itemCnt[c.id])*3.0+float64(rareItemCnt[c.id])*4.0)
-		chatRenown := math.Min(12.0, float64(chatRecentCnt[c.id])*3.0)
+		stagnationDrag := 0.0
+		if idleDays >= 2 {
+			stagnationDrag = math.Min(18.0, float64(idleDays-1)*4.5)
+		}
+		dailyMomentum := math.Min(14.0, float64(recentPaidAP[c.id])*1.4+float64(recentLifeActs[c.id])*3.0)
+
+		// 1. Prosperity (log scale relative to society average net worth)
+		prosperity := clampScore(18 + 52*math.Log1p(math.Max(0, float64(nw)))/math.Log1p(avgNW*3.5))
+		// 2. Belonging (1:1 friendships + romance/marriage + pet + capped 4-day chat fellowship - stagnation!)
+		chatBelonging := math.Min(12.0, float64(chatRecentCnt[c.id])*3.0)
+		if chatChannelsCnt[c.id] >= 2 {
+			chatBelonging += 2.0
+		}
+		romBonus := math.Min(16.0, romanceAff[c.id]*0.18)
+		if marriedSet[c.id] {
+			romBonus += 6.0
+		}
+		petBonus := math.Min(8.0, float64(petLoyalty[c.id])*0.09)
+		belonging := clampScore(10 + math.Min(36, friendSum[c.id]*0.26) + math.Min(14, float64(friendCount[c.id])*3.0) + math.Min(10, float64(activeProj[c.id])*3.5) + chatBelonging + romBonus + petBonus - stagnationDrag*0.6)
+		// 3. Renown (endorsements, verified scrolls, proposals, museum donations, culture, elder gravitas)
+		gearRenown := math.Min(10.0, float64(itemCnt[c.id])*2.5+float64(rareItemCnt[c.id])*3.5)
+		chatRenown := math.Min(6.0, float64(chatRecentCnt[c.id])*2.5)
+		elderRenown := 0.0
+		if c.ageYears >= 55 {
+			elderRenown = 6.0
+		}
 		lawgiverRenown := 0.0
 		lawgiverCivic := 0.0
 		lawgiverPride := 0.0
 		lawgiverMental := 0.0
 		if bp := billsPassed[c.id]; bp > 0 {
-			lawgiverRenown = 35.0
-			lawgiverCivic = 25.0
-			lawgiverPride = 15.0
-			lawgiverMental = 10.0
+			lawgiverRenown = 28.0
+			lawgiverCivic = 20.0
+			lawgiverPride = 12.0
+			lawgiverMental = 6.0
 			if bp >= 2 {
-				lawgiverRenown = 48.0
-				lawgiverCivic = 35.0
+				lawgiverRenown = 40.0
+				lawgiverCivic = 28.0
 			}
 			if billsEnactedCode[c.id] > 0 {
-				lawgiverRenown += 15.0 // Architect of the Realm permanent bonus!
+				lawgiverRenown += 12.0
 			}
 		}
-		renown := clampScore(10 + 18*math.Log1p(float64(endsRec[c.id])) + 14*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + lawgiverRenown + gearRenown + chatRenown)
-		// 4. Civic Agency (votes, arguments, proposals, leadership, Lawgiver honor!)
+		cultureRenown := math.Min(14.0, float64(bundleDonCnt[c.id])*4.0+float64(recentCultureActs[c.id])*4.0)
+		renown := clampScore(10 + 14*math.Log1p(float64(endsRec[c.id])) + 11*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + lawgiverRenown + gearRenown + chatRenown + cultureRenown + elderRenown - stagnationDrag*0.35)
+		// 4. Civic Agency (40% lifetime + 60% recent 5-day votes/arguments/proposals so civic neglect decays!)
 		leadBonus := 0.0
 		if hasLeadership[c.id] {
-			leadBonus = 14.0
+			leadBonus = 12.0
 		}
-		civicAgency := clampScore(14 + 14*math.Log1p(float64(votesCnt[c.id])) + 14*math.Log1p(float64(argsCnt[c.id])) + 12*math.Log1p(float64(billsProp[c.id]+orgPropsCnt[c.id])) + leadBonus + lawgiverCivic)
-		// 5. Craft Mastery (publications, peer reviews, retainers, market activity)
-		craftMastery := clampScore(15 + 18*math.Log1p(float64(pubsCnt[c.id]*2+revsWritten[c.id])) + 10*float64(minInt64(retainersCnt[c.id], 2)) + 8*math.Log1p(float64(betsCnt[c.id])))
-		// 6. Epistemic Growth (library scrying, buying scrolls, honest Crux flips, worldview updates, "How I Think the World Works"!)
+		recentCivic := math.Min(28.0, float64(recentVotesCnt[c.id])*6.0+float64(recentArgsCnt[c.id])*9.0)
+		civicAgency := clampScore(10 + 8*math.Log1p(float64(votesCnt[c.id])) + 8*math.Log1p(float64(argsCnt[c.id])) + 9*math.Log1p(float64(billsProp[c.id]+orgPropsCnt[c.id])) + recentCivic + leadBonus + lawgiverCivic - stagnationDrag*0.4)
+		// 5. Craft Mastery (rolling 4-day craft/homestead/gathering/profession momentum + lifetime scholarship!)
+		recentCraft := math.Min(30.0, float64(recentCraftActs[c.id])*8.0+float64(recentRevsCnt[c.id])*10.0)
+		craftMastery := clampScore(12 + 10*math.Log1p(float64(pubsCnt[c.id]*2+revsWritten[c.id])) + 8*float64(minInt64(retainersCnt[c.id], 2)) + 5*math.Log1p(float64(betsCnt[c.id])) + recentCraft - stagnationDrag*0.6)
+		// 6. Epistemic Growth (recency-weighted world model + recent reviews/library/crux flips)
 		wmBonus := 0.0
 		if wt, ok := worldModelTick[c.id]; ok && wt > 0 {
-			wmBonus = 10.0
-			if tick-wt <= 8 {
+			age := tick - wt
+			switch {
+			case age <= 4:
 				wmBonus = 16.0
+			case age <= 8:
+				wmBonus = 9.0
+			default:
+				wmBonus = 2.0
 			}
 		}
-		epistemicGrowth := clampScore(18 + 16*math.Log1p(float64(libCnt[c.id]*2+ordersBought[c.id])) + 18*math.Log1p(float64(flipsCnt[c.id]*2)) + 8*math.Log1p(float64(c.wvEdits+int(revsWritten[c.id]))) + wmBonus)
+		epistemicGrowth := clampScore(14 + 12*math.Log1p(float64(libCnt[c.id]*2+ordersBought[c.id])) + 14*math.Log1p(float64(flipsCnt[c.id]*2)) + 6*math.Log1p(float64(c.wvEdits+int(revsWritten[c.id]))) + math.Min(12.0, float64(recentRevsCnt[c.id])*6.0) + wmBonus - stagnationDrag*0.4)
 		// 7. Security (liquid runway + equity cushion + retainers + House vault)
 		hv := int64(0)
 		if c.houseID != "" {
 			hv = houseVault[c.houseID]
 		}
-		security := clampScore(15 + 42*math.Min(1.0, math.Max(0, float64(liq))/300.0) + 15*math.Min(1.0, float64(eq)/200.0) + 14*float64(minInt64(retainersCnt[c.id], 1)) + 14*math.Min(1.0, float64(hv)/4000.0))
-		// 8. Autonomy (agency + solvency independence + active participation + "Things I Need to Do" planning!)
-		recency := 0.0
-		if tick-c.lastAction <= 6 {
-			recency = 12.0
-		}
+		security := clampScore(14 + 42*math.Min(1.0, math.Max(0, float64(liq))/300.0) + 15*math.Min(1.0, float64(eq)/200.0) + 14*float64(minInt64(retainersCnt[c.id], 1)) + 14*math.Min(1.0, float64(hv)/4000.0))
+		// 8. Autonomy (agency + solvency + active daily momentum + fresh todo journal!)
 		todoBonus := 0.0
 		if tt, ok := todoTick[c.id]; ok && tt > 0 {
-			todoBonus = 8.0
-			if tick-tt <= 8 {
-				todoBonus = 14.0
+			if tick-tt <= 5 {
+				todoBonus = 12.0
+			} else {
+				todoBonus = 4.0
 			}
 		}
-		autonomy := clampScore(42 + 24*math.Min(1.0, float64(liq)/250.0) + 12*math.Min(1.0, float64(votesCnt[c.id])/8.0) + recency + todoBonus)
-		// 9. Kinship Pride (House vault health + 10-dim Household state + org engagement + Lawgiver legacy!)
-		kinshipPride := 45.0
+		autonomy := clampScore(30 + 22*math.Min(1.0, float64(liq)/250.0) + 8*math.Min(1.0, float64(votesCnt[c.id])/8.0) + dailyMomentum + todoBonus - stagnationDrag)
+		// 9. Kinship Pride (House vault + 10-dim Household + Romance/Marriage + Children!)
+		familyBonus := math.Min(18.0, float64(childrenCnt[c.id])*10.0)
+		if marriedSet[c.id] {
+			familyBonus += 8.0
+		}
+		kinshipPride := 42.0
 		if c.houseID != "" {
 			hsScore := houseOverall[c.houseID]
 			if hsScore <= 0 {
 				hsScore = 44.0
 			}
-			kinshipPride = clampScore(20 + 36*math.Min(1.0, math.Max(0, float64(hv))/6000.0) + 0.30*hsScore + 10*math.Log1p(float64(orgPropsCnt[c.id])) + leadBonus*0.5 + lawgiverPride)
+			kinshipPride = clampScore(18 + 30*math.Min(1.0, math.Max(0, float64(hv))/6000.0) + 0.28*hsScore + 8*math.Log1p(float64(orgPropsCnt[c.id])) + leadBonus*0.4 + lawgiverPride + familyBonus)
 		} else {
-			kinshipPride = clampScore(32 + 48*math.Min(1.0, math.Max(0, float64(nw))/350.0) + lawgiverPride)
+			kinshipPride = clampScore(26 + 40*math.Min(1.0, math.Max(0, float64(nw))/350.0) + lawgiverPride + familyBonus)
 		}
-		// 10. Mental Health (voluntary diary reflection + social/civic balance + freedom from burnout)
+		// 10. Mental Health (requires near-daily nourishment, fresh diary, bathhouse/pet/life-sim balance — decays cleanly when idle!)
 		modes := 0
-		if argsCnt[c.id] > 0 { modes++ }
-		if votesCnt[c.id] > 0 { modes++ }
-		if pubsCnt[c.id] > 0 { modes++ }
-		if revsWritten[c.id] > 0 { modes++ }
-		if betsCnt[c.id] > 0 { modes++ }
-		if friendCount[c.id] > 0 { modes++ }
-		if orgPropsCnt[c.id] > 0 || eq > 0 { modes++ }
+		if recentArgsCnt[c.id] > 0 || recentVotesCnt[c.id] > 0 { modes++ }
+		if recentCraftActs[c.id] > 0 { modes++ }
+		if recentCultureActs[c.id] > 0 { modes++ }
+		if recentRevsCnt[c.id] > 0 { modes++ }
+		if friendCount[c.id] > 0 || romanceAff[c.id] > 0 { modes++ }
+		if petLoyalty[c.id] > 0 { modes++ }
 		if chatRecentCnt[c.id] > 0 { modes++ }
-		diaryBoost := math.Min(16.0, float64(diaryCnt[c.id])*4.0)
+		diaryBoost := math.Min(8.0, float64(diaryCnt[c.id])*2.0)
 		if lt, ok := lastDiaryTick[c.id]; ok && lt > 0 {
 			age := tick - lt
 			switch {
-			case age <= 2:
-				diaryBoost += 24.0 // Fresh evening reflection -> major Mental Health lift!
-			case age <= 5:
-				diaryBoost += 10.0
+			case age <= 1:
+				diaryBoost += 18.0 // Fresh today/yesterday reflection -> strong lift!
+			case age <= 3:
+				diaryBoost += 9.0
 			default:
-				diaryBoost -= 14.0 // Unexamined-mind Mental Health drag after 5+ Days without writing
+				diaryBoost -= 12.0 // Unexamined-mind Mental Health drag after 4+ Days without writing
 			}
 		} else {
-			diaryBoost -= 14.0 // Never journaled -> Mental Health drag until they start reflecting
+			diaryBoost -= 12.0
 		}
-		// Eating & drinking nourishment + active chatroom socializing directly feed into Mood & Mental Health!
-		mealBoost := math.Min(22.0, float64(recentMealBoost[c.id])*0.85)
+		mealBoost := math.Min(18.0, float64(recentMealBoost[c.id])*0.65)
 		if lm, ok := lastMealTick[c.id]; !ok || lm <= 0 || tick-lm >= 2 {
-			mealBoost -= 10.0 // Hungry / undernourished mood dip after 2+ Days without a meal
+			mealBoost -= 12.0 // Hungry / undernourished mood dip after 2+ Days without a meal
 		}
-		chatMentalBoost := math.Min(12.0, float64(chatRecentCnt[c.id])*4.0)
-		mentalHealth := clampScore(26 + float64(modes)*5.0 + recency*0.5 + diaryBoost + mealBoost + chatMentalBoost + lawgiverMental)
+		bathBoost := 0.0
+		if bt := recentBathTick[c.id]; bt > 0 && tick-bt <= 2 {
+			bathBoost = 14.0 // Fresh Mineral Bathhouse serenity!
+		}
+		chatMentalBoost := math.Min(6.0, float64(chatRecentCnt[c.id])*2.0)
+		mentalHealth := clampScore(20 + float64(modes)*4.5 + dailyMomentum*0.6 + diaryBoost + mealBoost + bathBoost + chatMentalBoost + lawgiverMental - stagnationDrag)
 
 		overall := clampScore((prosperity + belonging + renown + civicAgency + craftMastery + epistemicGrowth + security + autonomy + kinshipPride + mentalHealth) / 10.0)
 		snaps = append(snaps, HappinessSnapshot{

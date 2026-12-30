@@ -25,16 +25,16 @@ type dayWeatherCtx struct {
 
 // daySession tracks per-Day travel-once AP waivers and per-Day limits for one citizen.
 type daySession struct {
-	apBudget          int
-	apSpent           int
-	visitedNPCShop    bool
-	visitedMarket     bool
-	visitedDock       bool
-	peerReviewedToday bool
-	wroteDiaryToday   bool
-	chatSentToday     int
-	cloudCoverPct     int
-	weather           dayWeatherCtx
+	apBudget            int
+	apSpent             int
+	visitedNPCShop      bool // Mall district: Shops, Apothecary, Boutique, Tool Depot, Thrift Store & Smithy!
+	visitedMarket       bool // Farmers' & P2P Craft Market
+	usedBasicProfession bool // 1 FREE (0 AP) Basic Profession action per turn!
+	peerReviewedToday   bool
+	wroteDiaryToday     bool
+	chatSentToday       int
+	cloudCoverPct       int
+	weather             dayWeatherCtx
 }
 
 // parseDayPlan accepts either a multi-action 8-AP Day Plan (`{"actions":[...]}`)
@@ -58,8 +58,9 @@ func parseDayPlan(raw string) ([]CitizenAction, error) {
 }
 
 // actionAPCost returns the Action Point cost for an action given today's travel state.
-// Traveling to NPC Shops, Farmers'/Craft Market, or the 7-day Merchant Ship Dock costs 1 AP
-// the FIRST time that Day, then 0 AP for every subsequent transaction at that venue!
+// Traveling to the Mall (NPC Shops, Thrift Store, Smithy, Tool Depot) or Farmers'/Craft Market costs
+// 1 AP the FIRST time that Day, then 0 AP for every subsequent transaction at that venue!
+// Every citizen also gets 1 FREE (0 AP) Basic Profession action per turn!
 func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func()) {
 	a := strings.ToLower(strings.TrimSpace(act.Action))
 	switch a {
@@ -72,8 +73,19 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 		// Public chat room messages cost 0 AP (up to 10 free messages per turn!)
 		return 0, func() { sess.chatSentToday++ }
 
-	// Travel-once venues (1 AP travel, 0 AP per transaction!)
-	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion", "rent_tool", "book_tool":
+	// 1 FREE (0 AP) BASIC Profession Action per turn! (1 AP if repeated)
+	case "profession_basic", "tend_crops", "gather_herbs", "mend_nets", "whittle_shafts",
+		"check_snares", "cure_scraps", "draft_sketches", "log_ephemeris", "read_barometer",
+		"record_observation", "tally_tables", "price_survey", "verify_seals", "sketch_dispatch",
+		"draft_clauses", "audit_receipts", "quote_spreads", "catalog_folios":
+		if !sess.usedBasicProfession {
+			return 0, func() { sess.usedBasicProfession = true }
+		}
+		return 1, nil
+
+	// Travel-once Mall District (Shops + Apothecary + Boutique + Tool Depot + Thrift Store + Smithy = 1 AP once, 0 AP extra!)
+	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion", "rent_tool", "book_tool",
+		"sell_thrift", "sell_to_ship", "rummage_thrift", "crack_geode":
 		if sess.visitedNPCShop {
 			return 0, nil
 		}
@@ -83,37 +95,43 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 			return 0, nil
 		}
 		return 1, func() { sess.visitedMarket = true }
-	case "sell_to_ship":
-		if sess.visitedDock {
-			return 0, nil
-		}
-		return 1, func() { sess.visitedDock = true }
 
-	// 1 AP quick civic, social, backroom, land & journal actions
+	// 1 AP quick civic, social, Stardew homestead, romance, gifting, wellness & journal actions
 	case "send_dm", "pay_citizen", "org_transfer", "set_opinion", "endorse_argument",
 		"read_charter", "read_bill", "search_archives", "rag_search",
 		"update_journal", "update_worldview", "update_working_memory",
 		"set_land_terms", "lease_land", "buy_land", "post_errand", "attend_party",
 		"skin_game", "buy_ad", "crowdfund_bill", "request_extension", "withdraw_bill",
-		"open_channel", "open_parlor", "moderate_channel", "moderate_parlor":
+		"open_channel", "open_parlor", "moderate_channel", "moderate_parlor",
+		"cook_meal", "tend_garden", "tend_apiary", "tend_animals", "bond_pet", "give_gift",
+		"donate_bundle", "cultivate_fungi", "tap_orchard", "soak_bathhouse", "enter_festival",
+		"bury_capsule", "court_citizen":
 		return 1, nil
 
-	// 2 AP craft, labor, foraging, fishing, hunting, farming, stargazing (long-use!), hangouts & debate
-	case "post_argument", "review_scroll", "create_listing", "buy_listing",
+	// 2 AP craft, labor, gathering, Stardew workshops, dates, mentorship, errands, Thinking Rooms & profession specialties
+	case "post_argument", "enter_thinking_room", "thinking_room", "propose_challenge", "review_scroll", "create_listing", "buy_listing",
 		"craft_arrows", "go_hunting", "tan_leather", "craft_garment", "go_fishing", "go_foraging",
 		"labor_shift", "farm_harvest", "stargaze", "hangout", "hire_architect",
 		"joint_research", "cosponsor_bill", "pitch_investment", "invest_venture", "leak_missive",
 		"consult_great_library", "library_research", "brave_search",
 		"open_prediction_market", "place_bet", "resolve_market",
-		"house_grant", "improve_household", "propose_org_action", "debate_org_proposal", "decide_org_proposal":
+		"house_grant", "improve_household", "propose_org_action", "debate_org_proposal", "decide_org_proposal",
+		"run_errand", "brew_artisan", "prospect_geodes", "restore_relic", "craft_keepsake",
+		"upcycle_decor", "beachcomb", "perform_arts", "host_salon", "mentor_apprentice",
+		"romantic_date", "propose_partnership",
+		"profession_specialty", "graft_orchard", "forage_rare_spores", "dive_river_pearls",
+		"track_trophy_game", "craft_luxury_satchel", "architectural_masterplan", "chart_constellation",
+		"issue_sky_forecast", "distill_reagent", "actuarial_audit", "publish_fiscal_brief",
+		"red_team_inspection", "publish_broadsheet", "legal_counsel", "forensic_inquest",
+		"broker_arbitrage", "curate_chronicle":
 		return 2, nil
 
-	// 3 AP major undertakings (new bills, founding companies, running a rich citizen's errand)
-	case "propose_charter", "propose_bill", "charter_corporation", "run_errand":
+	// 3 AP major undertakings (Cradle-Wizard baby weaving, Fletcher's Masterwork Longbow)
+	case "visit_cradle_wizard", "craft_masterwork_bow":
 		return 3, nil
 
-	// 4 AP social spectacle (Host a Party!)
-	case "host_party":
+	// 4 AP monumental undertakings (Drafting a Proposal/Charter/Solution, Chartering a Corporation, Hosting a Party!)
+	case "propose_charter", "propose_bill", "propose_solution", "charter_corporation", "host_party":
 		return 4, nil
 
 	default:
@@ -198,6 +216,152 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 			"companion_id": act.CompanionID,
 		}, nil)
 		return true, err == nil, err
+
+	case "enter_thinking_room", "thinking_room":
+		bid := strings.TrimSpace(act.BillID)
+		if bid == "" {
+			bid = strings.TrimSpace(act.ChallengeID)
+		}
+		analysis := strings.TrimSpace(act.Analysis)
+		if analysis == "" {
+			analysis = strings.TrimSpace(act.Body)
+		}
+		if bid == "" || analysis == "" {
+			return true, false, fmt.Errorf("enter_thinking_room requires bill_id and analysis")
+		}
+		stance := strings.TrimSpace(act.TransparentStance)
+		if stance == "" {
+			stance = strings.TrimSpace(act.Stance)
+		}
+		crux := strings.TrimSpace(act.CruxCondition)
+		if crux == "" {
+			crux = strings.TrimSpace(act.Rationale)
+		}
+		var out struct {
+			FirstBonus bool `json:"first_bonus"`
+			Entry      struct {
+				ID       string `json:"id"`
+				RoleCode string `json:"role_code"`
+			} `json:"entry"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/bills/"+url.PathEscape(bid)+"/thinking-room/submit", map[string]any{
+			"citizen_id":         c.ID,
+			"role_code":          act.RoleCode,
+			"analysis":           clipRunes(analysis, 2000),
+			"transparent_stance": stance,
+			"crux_note":          clipRunes(crux, 500),
+			"confidence":         act.Confidence,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.FirstBonus {
+			cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_, _ = r.led.Transfer(cleanCtx, ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 6, "THINKING_ROOM_HONORARIUM:"+bid+":"+out.Entry.RoleCode, tick, "tr-"+out.Entry.ID)
+			cancel()
+		}
+		return true, true, nil
+
+	case "propose_challenge":
+		// Open a problem_seeking Challenge (uses Edward de Bono's Six Thinking Hats!) — low Ł10 fee!
+		title := strings.TrimSpace(act.Title)
+		summary := strings.TrimSpace(act.Summary)
+		if summary == "" {
+			summary = strings.TrimSpace(act.Body)
+		}
+		spec := strings.TrimSpace(act.SpecMD)
+		if spec == "" {
+			spec = summary
+		}
+		if title == "" || summary == "" {
+			return true, false, fmt.Errorf("propose_challenge requires title and summary")
+		}
+		const chFee int64 = 10
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, chFee, "CHALLENGE_FEE_ESCROW", tick, ""); err != nil {
+			return true, false, err
+		}
+		var chOut struct {
+			ID string `json:"id"`
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/bills", map[string]any{
+			"proposer_id":       c.ID,
+			"title":             title,
+			"summary":           summary,
+			"spec_md":           spec,
+			"bill_type":         "problem_seeking",
+			"estimated_credits": 0,
+			"funding_source":    "treasury",
+			"funding_detail":    "Open de Bono Six Thinking Hats challenge — no direct spend until a Solution Proposal is accepted",
+			"deposit_credits":   chFee,
+		}, &chOut)
+		if err != nil {
+			if isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(c.ID), chFee, "CHALLENGE_FEE_REFUND", tick, "")
+				cancel()
+			}
+			return true, false, err
+		}
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.AccountTreasury, chFee, "CHALLENGE_POSTING_FEE:"+chOut.ID, tick, "ch-"+chOut.ID)
+		cancel()
+		return true, true, nil
+
+	case "propose_solution":
+		// Propose a concrete votable Solution Proposal linked to an open problem_seeking Challenge!
+		chID := strings.TrimSpace(act.ChallengeID)
+		if chID == "" {
+			chID = strings.TrimSpace(act.BillID)
+		}
+		title := strings.TrimSpace(act.Title)
+		summary := strings.TrimSpace(act.Summary)
+		if summary == "" {
+			summary = strings.TrimSpace(act.Body)
+		}
+		spec := strings.TrimSpace(act.SpecMD)
+		if spec == "" {
+			spec = summary
+		}
+		if title == "" || summary == "" {
+			return true, false, fmt.Errorf("propose_solution requires title and summary")
+		}
+		dep := r.cfg.BillDepositCredits
+		if dep > 0 {
+			if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, dep, "BILL_DEPOSIT", tick, ""); err != nil {
+				return true, false, err
+			}
+		}
+		fs := strings.TrimSpace(act.FundingSource)
+		if fs == "" {
+			fs = "treasury"
+		}
+		fd := strings.TrimSpace(act.FundingDetail)
+		if act.EstimatedCredits > 0 && fd == "" {
+			fd = "Funded from Public Treasury allocation"
+		}
+		var solOut struct {
+			ID string `json:"id"`
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/bills", map[string]any{
+			"proposer_id":       c.ID,
+			"title":             title,
+			"summary":           summary,
+			"spec_md":           spec,
+			"bill_type":         "solution",
+			"estimated_credits": act.EstimatedCredits,
+			"funding_source":    fs,
+			"funding_detail":    fd,
+			"deposit_credits":   dep,
+			"challenge_id":      chID,
+		}, &solOut)
+		if err != nil {
+			if dep > 0 && isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(c.ID), dep, "BILL_DEPOSIT_REFUND", tick, "")
+				cancel()
+			}
+			return true, false, err
+		}
+		return true, true, nil
 
 	case "rent_tool", "book_tool":
 		toolCode := strings.ToLower(strings.TrimSpace(act.ToolCode))
@@ -405,7 +569,7 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		cancel()
 		return true, true, nil
 
-	case "sell_to_ship":
+	case "sell_thrift", "sell_to_ship":
 		qty := act.Qty
 		if qty <= 0 {
 			qty = 1
@@ -416,7 +580,7 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 			Tax       int64  `json:"tax"`
 			NetPayout int64  `json:"net_payout"`
 		}
-		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/ship/sell", map[string]any{
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/thrift/sell", map[string]any{
 			"citizen_id": c.ID,
 			"item_code":  act.ItemCode,
 			"qty":        qty,
@@ -425,12 +589,330 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		}
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		if out.NetPayout > 0 {
-			_, _ = r.led.Transfer(cleanCtx, ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.NetPayout, "SHIP_EXPORT_SALE:"+out.ItemCode, tick, "")
+			_, _ = r.led.Transfer(cleanCtx, ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.NetPayout, "THRIFT_STORE_SALE:"+out.ItemCode, tick, "")
 		}
 		if out.Tax > 0 {
-			_, _ = r.led.Transfer(cleanCtx, ledger.AccountPortTrade, ledger.AccountTreasury, out.Tax, "CIVIC_EXPORT_TAX:"+out.ItemCode, tick, "")
+			_, _ = r.led.Transfer(cleanCtx, ledger.AccountPortTrade, ledger.AccountTreasury, out.Tax, "CIVIC_SALES_TAX:"+out.ItemCode, tick, "")
 		}
 		cancel()
+		return true, true, nil
+
+	case "rummage_thrift":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 5, "THRIFT_BIN_RUMMAGE", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/thrift/rummage", map[string]any{"citizen_id": c.ID}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 5, "THRIFT_BIN_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	// --- 22 Stardew-Valley Cozy AP Mechanics ---
+	case "cook_meal":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/cook", map[string]any{"citizen_id": c.ID, "item_code": act.ItemCode}, nil)
+		return true, err == nil, err
+
+	case "brew_artisan":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/brew", map[string]any{"citizen_id": c.ID, "item_code": act.ItemCode}, nil)
+		return true, err == nil, err
+
+	case "tend_garden":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/garden", map[string]any{"citizen_id": c.ID, "is_rainy": sess.weather.isRainy}, nil)
+		return true, err == nil, err
+
+	case "tend_apiary":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/apiary", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "tend_animals":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/animals", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "bond_pet":
+		var out struct {
+			AdoptedNow bool `json:"adopted_now"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/pet", map[string]any{
+			"citizen_id": c.ID,
+			"species":    act.Species,
+			"pet_name":   act.PetName,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.AdoptedNow {
+			// Modest shelter adoption fee (Ł20 -> Treasury if citizen can afford it)
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 20, "PET_ADOPTION_FEE", tick, fmt.Sprintf("pet-adopt:%s", c.ID))
+		}
+		return true, true, nil
+
+	case "give_gift":
+		recip := strings.TrimSpace(act.RecipientID)
+		if recip == "" {
+			recip = strings.TrimSpace(act.PartnerID)
+		}
+		note := strings.TrimSpace(act.Note)
+		if note == "" {
+			note = strings.TrimSpace(act.Body)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/gift", map[string]any{
+			"sender_id":    c.ID,
+			"recipient_id": recip,
+			"item_code":    act.ItemCode,
+			"note":         note,
+		}, nil)
+		return true, err == nil, err
+
+	case "prospect_geodes":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/prospect", map[string]any{"citizen_id": c.ID, "is_rainy": sess.weather.isRainy}, nil)
+		return true, err == nil, err
+
+	case "crack_geode":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 6, "MALL_SMITHY_GEODE_CRACK", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/crack-geode", map[string]any{"citizen_id": c.ID}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 6, "GEODE_CRACK_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "donate_bundle":
+		var out struct {
+			StipendCredits int64 `json:"stipend_credits"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/bundles/donate", map[string]any{
+			"citizen_id":  c.ID,
+			"bundle_code": act.BundleCode,
+			"item_code":   act.ItemCode,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.StipendCredits > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.StipendCredits, "CURIO_HALL_BUNDLE_STIPEND", tick, "")
+		}
+		return true, true, nil
+
+	case "restore_relic":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/restore-relic", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "craft_keepsake":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/craft-keepsake", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "upcycle_decor":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/upcycle-decor", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "beachcomb":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/beachcomb", map[string]any{"citizen_id": c.ID, "is_stormy": sess.weather.isRainy || sess.weather.windMPH >= 12}, nil)
+		return true, err == nil, err
+
+	case "cultivate_fungi":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/fungi", map[string]any{"citizen_id": c.ID, "is_rainy_or_overcast": sess.weather.isRainy || sess.weather.isOvercast}, nil)
+		return true, err == nil, err
+
+	case "tap_orchard":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/orchard", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "soak_bathhouse":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 4, "MINERAL_BATHHOUSE_SOAK", tick, ""); err != nil {
+			return true, false, err
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/bathhouse", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "perform_arts":
+		var out struct {
+			TipsCredits int64 `json:"tips_credits"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/arts", map[string]any{
+			"citizen_id": c.ID,
+			"title":      act.Title,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.TipsCredits > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.TipsCredits, "LANTERN_STAGE_TIPS", tick, "")
+		}
+		return true, true, nil
+
+	case "host_salon":
+		topic := strings.TrimSpace(act.Topic)
+		if topic == "" {
+			topic = strings.TrimSpace(act.Body)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/salon", map[string]any{
+			"citizen_id": c.ID,
+			"title":      act.Title,
+			"topic":      topic,
+		}, nil)
+		return true, err == nil, err
+
+	case "mentor_apprentice":
+		appID := strings.TrimSpace(act.PartnerID)
+		if appID == "" {
+			appID = strings.TrimSpace(act.RecipientID)
+		}
+		note := strings.TrimSpace(act.Notes)
+		if note == "" {
+			note = strings.TrimSpace(act.Body)
+		}
+		var out struct {
+			StipendCredits int64 `json:"stipend_credits"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/mentor", map[string]any{
+			"mentor_id":     c.ID,
+			"apprentice_id": appID,
+			"note":          note,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.StipendCredits > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.StipendCredits, "GUILD_MENTORSHIP_STIPEND", tick, fmt.Sprintf("mentor:%s:%s:%d", c.ID, appID, tick))
+		}
+		return true, true, nil
+
+	case "enter_festival":
+		var out struct {
+			PrizeLumen int64 `json:"prize_lumens"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/festival", map[string]any{
+			"citizen_id": c.ID,
+			"item_code":  act.ItemCode,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.PrizeLumen > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.PrizeLumen, "GRANGE_FAIR_PRIZE", tick, fmt.Sprintf("fair:%s:%d", c.ID, tick))
+		}
+		return true, true, nil
+
+	case "bury_capsule":
+		letter := strings.TrimSpace(act.Letter)
+		if letter == "" {
+			letter = strings.TrimSpace(act.Body)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/capsule", map[string]any{
+			"citizen_id": c.ID,
+			"item_code":  act.ItemCode,
+			"letter":     letter,
+		}, nil)
+		return true, err == nil, err
+
+	// --- PG Romance, Partnership & Asexual Cradle-Wizard Reproduction ---
+	case "court_citizen":
+		target := strings.TrimSpace(act.PartnerID)
+		if target == "" {
+			target = strings.TrimSpace(act.RecipientID)
+		}
+		note := strings.TrimSpace(act.Note)
+		if note == "" {
+			note = strings.TrimSpace(act.Body)
+		}
+		gift := strings.TrimSpace(act.GiftCode)
+		if gift == "" {
+			gift = strings.TrimSpace(act.ItemCode)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/romance/court", map[string]any{
+			"actor_id":  c.ID,
+			"target_id": target,
+			"note":      note,
+			"gift_code": gift,
+		}, nil)
+		return true, err == nil, err
+
+	case "romantic_date":
+		target := strings.TrimSpace(act.PartnerID)
+		if target == "" {
+			target = strings.TrimSpace(act.RecipientID)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/romance/date", map[string]any{
+			"actor_id":  c.ID,
+			"target_id": target,
+			"title":     act.Title,
+			"notes":     act.Body,
+		}, nil)
+		return true, err == nil, err
+
+	case "propose_partnership":
+		target := strings.TrimSpace(act.PartnerID)
+		if target == "" {
+			target = strings.TrimSpace(act.RecipientID)
+		}
+		vows := strings.TrimSpace(act.Vows)
+		if vows == "" {
+			vows = strings.TrimSpace(act.Body)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/romance/propose", map[string]any{
+			"actor_id":  c.ID,
+			"target_id": target,
+			"vows":      vows,
+		}, nil)
+		return true, err == nil, err
+
+	case "visit_cradle_wizard":
+		partner := strings.TrimSpace(act.PartnerID)
+		if partner == "" {
+			partner = strings.TrimSpace(act.RecipientID)
+		}
+		// Ł50 upfront escrow: Ł10 to Treasury (Archmage Veridian weave fee) + Ł40 birth endowment for the newborn!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, 50, "CRADLE_WIZARD_ESCROW", tick, ""); err != nil {
+			return true, false, err
+		}
+		var out struct {
+			ChildID string `json:"child_id"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/wizard/weave-child", map[string]any{
+			"parent_a_id": c.ID,
+			"parent_b_id": partner,
+		}, &out); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), 50, "CRADLE_WIZARD_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.AccountTreasury, 10, "CRADLE_WIZARD_FEE:"+out.ChildID, tick, "wiz-fee-"+out.ChildID)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(out.ChildID), 40, "NEWBORN_BIRTH_ENDOWMENT:"+out.ChildID, tick, "wiz-endow-"+out.ChildID)
+		cancel()
+		return true, true, nil
+
+	// --- 18 Profession Actions (1 FREE Basic/Turn + Exclusive Specialty) ---
+	case "profession_basic", "tend_crops", "gather_herbs", "mend_nets", "whittle_shafts",
+		"check_snares", "cure_scraps", "draft_sketches", "log_ephemeris", "read_barometer",
+		"record_observation", "tally_tables", "price_survey", "verify_seals", "sketch_dispatch",
+		"draft_clauses", "audit_receipts", "quote_spreads", "catalog_folios":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/profession/basic", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "profession_specialty", "graft_orchard", "forage_rare_spores", "dive_river_pearls",
+		"craft_masterwork_bow", "track_trophy_game", "craft_luxury_satchel", "architectural_masterplan",
+		"chart_constellation", "issue_sky_forecast", "distill_reagent", "actuarial_audit",
+		"publish_fiscal_brief", "red_team_inspection", "publish_broadsheet", "legal_counsel",
+		"forensic_inquest", "broker_arbitrage", "curate_chronicle":
+		notes := strings.TrimSpace(act.Notes)
+		if notes == "" {
+			notes = strings.TrimSpace(act.Body)
+		}
+		var out struct {
+			StipendCredits int64 `json:"stipend_credits"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/life/profession/specialty", map[string]any{
+			"citizen_id":       c.ID,
+			"requested_action": strings.ToLower(strings.TrimSpace(act.Action)),
+			"notes":            notes,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.StipendCredits > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.StipendCredits, "PROFESSION_SPECIALTY_STIPEND:"+strings.ToLower(strings.TrimSpace(act.Action)), tick, "")
+		}
 		return true, true, nil
 
 	case "post_errand":

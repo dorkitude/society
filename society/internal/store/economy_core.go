@@ -80,15 +80,22 @@ var defaultNPCShopCatalog = []NPCShopItem{
 	{Code: "spiced_wine", ShopName: "Grand Hearth Provisions", Name: "Vintage Spiced Wine & Cheese", Category: "food", BasePrice: 9, CurrentPrice: 9, DailyRestock: 5, StockRemaining: 5, MoodDelta: 21},
 	{Code: "fine_feast", ShopName: "Grand Hearth Provisions", Name: "Grand Banquet Platter", Category: "food", BasePrice: 15, CurrentPrice: 15, DailyRestock: 3, StockRemaining: 3, MoodDelta: 28},
 
-	// Silver-Flask Apothecary (Mind-Altering Elixirs — scarce daily vials!)
+	// Silver-Flask Apothecary (Mind-Altering & Gene Maximization Elixirs — scarce daily vials!)
 	{Code: "liquid_courage", ShopName: "Silver-Flask Apothecary", Name: "Liquid Courage (Berserker Mead)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
 	{Code: "silver_tongue", ShopName: "Silver-Flask Apothecary", Name: "Velvet Absinthe (Silver-Tongue)", Category: "elixir", BasePrice: 14, CurrentPrice: 14, DailyRestock: 4, StockRemaining: 4},
 	{Code: "iron_nerve", ShopName: "Silver-Flask Apothecary", Name: "Iron-Nerve Tonic (Black Tea)", Category: "elixir", BasePrice: 12, CurrentPrice: 12, DailyRestock: 4, StockRemaining: 4},
 	{Code: "psychedelic_elixir", ShopName: "Silver-Flask Apothecary", Name: "Astral Lotus (Psychedelic Elixir)", Category: "elixir", BasePrice: 22, CurrentPrice: 22, DailyRestock: 3, StockRemaining: 3},
 	{Code: "elixir_of_insight", ShopName: "Silver-Flask Apothecary", Name: "Genius Potion (Elixir of Insight)", Category: "elixir", BasePrice: 40, CurrentPrice: 40, DailyRestock: 2, StockRemaining: 2},
 	{Code: "hyper_elixir", ShopName: "Silver-Flask Apothecary", Name: "Hyper Elixir (+4 Action Points)", Category: "elixir", BasePrice: 65, CurrentPrice: 65, DailyRestock: 2, StockRemaining: 2},
+	{Code: "gene_elixir_focus", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Focus (+1 permanent stat & Tier-1 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 220, CurrentPrice: 220, DailyRestock: 1, StockRemaining: 1},
+	{Code: "gene_elixir_apex", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Apex (+1 to 3 permanent stats & Tier-2 Cradle-Loom Heir Blessing)", Category: "gene_elixir", BasePrice: 450, CurrentPrice: 450, DailyRestock: 1, StockRemaining: 1},
+	{Code: "gene_elixir_paragon", ShopName: "Silver-Flask Apothecary", Name: "Gene Maximization Elixir: Sovereign Paragon (+2 to 4 stats, +1 to 3 stats & Tier-3 Paragon Heir!)", Category: "gene_elixir", BasePrice: 850, CurrentPrice: 850, DailyRestock: 1, StockRemaining: 1},
 
-	// Loom & Brass Boutique (Vanity, Rare Wearables & Telescopes — limited runs!)
+	// Loom & Brass Boutique (Vanity, Rare Wearables, Cozy Homestead Supplies & Telescopes!)
+	{Code: "heirloom_seeds", ShopName: "Loom & Brass Boutique", Name: "Heirloom Flower & Herb Seed Packet", Category: "supply", BasePrice: 6, CurrentPrice: 6, DailyRestock: 8, StockRemaining: 8},
+	{Code: "pet_treats", ShopName: "Loom & Brass Boutique", Name: "Spiced Hearth Pet Treats", Category: "supply", BasePrice: 4, CurrentPrice: 4, DailyRestock: 8, StockRemaining: 8},
+	{Code: "artisan_tea_set", ShopName: "Loom & Brass Boutique", Name: "Porcelain Salon Tea Service", Category: "supply", BasePrice: 20, CurrentPrice: 20, DailyRestock: 3, StockRemaining: 3},
+	{Code: "silver_locket_blank", ShopName: "Loom & Brass Boutique", Name: "Engravable Silver Keepsake Locket", Category: "supply", BasePrice: 24, CurrentPrice: 24, DailyRestock: 3, StockRemaining: 3},
 	{Code: "brass_refractor_telescope", ShopName: "Loom & Brass Boutique", Name: "Brass Refractor Telescope (Stargazing Tool)", Category: "gear", BasePrice: 48, CurrentPrice: 48, DailyRestock: 2, StockRemaining: 2},
 	{Code: "arrows_bundle", ShopName: "Loom & Brass Boutique", Name: "Quiver of Hunting Arrows (NPC Backup Stock)", Category: "supply", BasePrice: 8, CurrentPrice: 8, DailyRestock: 4, StockRemaining: 4},
 	{Code: "star_thread_cloak", ShopName: "Loom & Brass Boutique", Name: "Star-Thread Velvet Cloak", Category: "gear", BasePrice: 18, CurrentPrice: 18, DailyRestock: 3, StockRemaining: 3},
@@ -309,11 +316,11 @@ func (s *Store) RestockAndRepriceNPCShops(ctx context.Context, tick int64) (int,
 			newPrice := float64(it.CurrentPrice)
 			switch {
 			case ratio >= 1.2:
-				newPrice *= 1.25 // Oversubscribed / sold out with unmet demand -> sharp surge!
+				newPrice = math.Max(newPrice+1.0, math.Ceil(newPrice*1.25)) // Oversubscribed / sold out -> sharp surge (fixes Ł3 rounding stall!)
 			case ratio >= 0.8:
-				newPrice *= 1.15 // High demand -> price rises
+				newPrice = math.Max(newPrice+1.0, math.Ceil(newPrice*1.15)) // High demand -> always rises by at least Ł1
 			case ratio < 0.25 && it.CurrentPrice > it.BasePrice/2:
-				newPrice *= 0.90 // Weak demand -> markdown toward floor
+				newPrice = math.Floor(newPrice * 0.90) // Weak demand -> markdown toward floor
 			}
 			minP := math.Max(1.0, math.Round(float64(it.BasePrice)*0.5))
 			maxP := math.Max(minP+1, math.Round(float64(it.BasePrice)*3.0))

@@ -99,12 +99,12 @@ var RentalToolCatalog = []RentalToolSpec{
 	},
 	{
 		Code:           "dockside_handcart",
-		Name:           "Iron-Rim Dockside Dray & Scale",
-		LeadDays:       2,
+		Name:           "Brass-Rim Mall & Thrift Handcart",
+		LeadDays:       1,
 		FeeCredits:     12,
-		TargetActivity: "sell_to_ship",
-		EffectSummary:  "+35% Merchant Galleon export prices & 0% Civic Export Tax on all cargo sold that Day",
-		ConditionRisk:  "ONLY works on 7-Day Merchant Galleon Dock Days (Day % 7 == 0)! Completely wasted on non-dock days.",
+		TargetActivity: "sell_thrift",
+		EffectSummary:  "+30% Mall Thrift Store NPC buyback prices & 0% Civic Sales Tax on all goods sold that Day",
+		ConditionRisk:  "Indoor weather-proof! Best booked 1 Day ahead when your pack is stocked with crafts, fish, forage, or artisan goods.",
 	},
 	{
 		Code:           "rhetoricians_lectern",
@@ -273,6 +273,29 @@ func (s *Store) ListCitizenToolRentals(ctx context.Context, citizenID string, mi
 		FROM tool_rentals r LEFT JOIN citizens c ON c.id = r.citizen_id
 		WHERE r.citizen_id = ? AND r.target_tick >= ?
 		ORDER BY r.target_tick ASC, r.created_at DESC LIMIT 20`, citizenID, minTick)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ToolRental
+	for rows.Next() {
+		var r ToolRental
+		if err := rows.Scan(&r.ID, &r.CitizenID, &r.CitizenHandle, &r.ToolCode, &r.ToolName, &r.BookedTick, &r.TargetTick, &r.LeadDays, &r.FeeCredits, &r.UsesCount, &r.Status, &r.OutcomeNote, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ListActiveToolRentalsForTick returns every tool rental active/reserved specifically for targetTick.
+func (s *Store) ListActiveToolRentalsForTick(ctx context.Context, targetTick int64) ([]ToolRental, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT r.id, r.citizen_id, COALESCE(c.handle, r.citizen_id), r.tool_code, r.tool_name,
+		       r.booked_tick, r.target_tick, r.lead_days, r.fee_credits, r.uses_count, r.status, r.outcome_note, r.created_at
+		FROM tool_rentals r LEFT JOIN citizens c ON c.id = r.citizen_id
+		WHERE r.target_tick = ? AND r.status IN ('reserved', 'active')
+		ORDER BY r.created_at ASC`, targetTick)
 	if err != nil {
 		return nil, err
 	}

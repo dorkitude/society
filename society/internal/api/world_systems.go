@@ -1,9 +1,7 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/self-governing-society/society/internal/calendar"
 	"github.com/self-governing-society/society/internal/store"
@@ -53,16 +51,17 @@ func (s *Server) registerWorldSystemsRoutes() {
 func (s *Server) handleWorldCalendar(w http.ResponseWriter, r *http.Request) {
 	tick, _ := s.st.CurrentTick(r.Context())
 	wd := calendar.DateForDay(tick)
-	shipDocked := tick > 0 && tick%7 == 0
-	nextShipIn := 7 - (tick % 7)
-	if shipDocked {
-		nextShipIn = 0
+	fairOpen := tick > 0 && tick%7 == 0
+	nextFairIn := 7 - (tick % 7)
+	if fairOpen {
+		nextFairIn = 0
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"date":             wd,
-		"ship_docked":      shipDocked,
-		"next_ship_in":     nextShipIn,
-		"seasonal_forage":  calendar.SeasonalForageCatalog(wd.Season),
+		"date":            wd,
+		"thrift_open":     true,
+		"fair_open":       fairOpen,
+		"next_fair_in":    nextFairIn,
+		"seasonal_forage": calendar.SeasonalForageCatalog(wd.Season),
 	})
 }
 
@@ -98,6 +97,7 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 	}
 	astro, _ := s.st.ListAstronomyLogs(r.Context(), cid, 3)
 	rentals, _ := s.st.ListCitizenToolRentals(r.Context(), cid, tick)
+	pendingThinking, _ := s.st.ListCitizenPendingThinkingRoles(r.Context(), cid)
 	var activeTools, upcomingTools []store.ToolRental
 	for _, tr := range rentals {
 		if tr.TargetTick == tick && (tr.Status == "active" || tr.Status == "reserved") {
@@ -106,25 +106,30 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 			upcomingTools = append(upcomingTools, tr)
 		}
 	}
+	stardew := s.st.GetCitizenStardewSummary(r.Context(), cid, tick)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"tick":             tick,
-		"date":             calendar.DateForDay(tick),
-		"pack":             pack,
-		"days_since_meal":  daysHungry,
-		"owned_parcels":    owned,
-		"leased_parcels":   leased,
-		"recent_astronomy": astro,
-		"active_tools":     activeTools,
-		"upcoming_tools":   upcomingTools,
+		"tick":                   tick,
+		"date":                   calendar.DateForDay(tick),
+		"pack":                   pack,
+		"days_since_meal":        daysHungry,
+		"owned_parcels":          owned,
+		"leased_parcels":         leased,
+		"recent_astronomy":       astro,
+		"active_tools":           activeTools,
+		"upcoming_tools":         upcomingTools,
+		"pending_thinking_roles": pendingThinking,
+		"stardew":                stardew,
 	})
 }
 
 func (s *Server) handleListRentalTools(w http.ResponseWriter, r *http.Request) {
 	tick, _ := s.st.CurrentTick(r.Context())
 	recent, _ := s.st.ListRecentToolRentals(r.Context(), 40)
+	activeToday, _ := s.st.ListActiveToolRentalsForTick(r.Context(), tick)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tick":           tick,
 		"catalog":        store.RentalToolCatalog,
+		"active_today":   activeToday,
 		"recent_rentals": recent,
 	})
 }
@@ -429,54 +434,8 @@ func (s *Server) handleBuyGoodsListing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSellToShip(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		CitizenID string `json:"citizen_id"`
-		ItemCode  string `json:"item_code"`
-		Qty       int    `json:"qty"`
-	}
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	tick, _ := s.st.CurrentTick(r.Context())
-	if tick <= 0 || tick%7 != 0 {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("the 7-day Merchant Galleon is at sea (docks again in %d Days)", 7-(tick%7)))
-		return
-	}
-	code := strings.ToLower(strings.TrimSpace(req.ItemCode))
-	spec, ok := store.MerchantShipBuyPrices[code]
-	if !ok {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("Merchant Galleon does not buy %q", code))
-		return
-	}
-	qty := req.Qty
-	if qty <= 0 {
-		qty = 1
-	}
-	if _, err := s.st.ConsumePackItem(r.Context(), req.CitizenID, code, qty, tick); err != nil {
-		mapStoreErr(w, err)
-		return
-	}
-	gross := spec.Price * int64(qty)
-	tax := gross / 20 // 5% Civic Export Tax -> TREASURY
-	if gross >= 10 && tax < 1 {
-		tax = 1
-	}
-	drayBonus := false
-	if rent, ok := s.st.ActiveToolRental(r.Context(), req.CitizenID, "dockside_handcart", tick); ok {
-		gross = (gross*135 + 50) / 100 // +35% Merchant Galleon export prices!
-		tax = 0                        // 0% Civic Export Tax!
-		drayBonus = true
-		_ = s.st.RecordToolRentalUse(r.Context(), rent.ID, fmt.Sprintf("+35%% tax-free ship sale (%dx %s -> Ł%d)", qty, code, gross))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"item_code":  code,
-		"item_name":  spec.Name,
-		"qty":        qty,
-		"gross":      gross,
-		"tax":        tax,
-		"net_payout": gross - tax,
-		"dray_bonus": drayBonus,
-	})
+	// Legacy endpoint now delegates seamlessly to the always-open Mall Thrift Store NPC!
+	s.handleSellThrift(w, r)
 }
 
 func (s *Server) handleCreateErrand(w http.ResponseWriter, r *http.Request) {

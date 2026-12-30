@@ -359,6 +359,8 @@ const (
 	BillTypeBudget             BillType = "budget"
 	BillTypePolicy             BillType = "policy"
 	BillTypeResearchExperiment BillType = "research_experiment"
+	BillTypeProblemSeeking     BillType = "problem_seeking" // Edward de Bono Six Thinking Hats open challenge
+	BillTypeSolution           BillType = "solution"        // Concrete votable solution to a problem_seeking challenge
 	BillTypeBirthCitizen       BillType = "birth_citizen"
 	BillTypeDivineDecree       BillType = "divine_decree"
 )
@@ -366,7 +368,8 @@ const (
 type BillStatus string
 
 const (
-	BillStatusBlindOpening BillStatus = "blind_opening"
+	BillStatusSeekingSolutions BillStatus = "seeking_solutions"
+	BillStatusBlindOpening     BillStatus = "blind_opening"
 	BillStatusDebating     BillStatus = "debating"
 	BillStatusVoting       BillStatus = "voting"
 	BillStatusPassed       BillStatus = "passed"

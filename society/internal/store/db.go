@@ -468,10 +468,16 @@ CREATE INDEX IF NOT EXISTS idx_scroll_reviews_listing ON scroll_reviews(listing_
 	if err := s.initToolRentalsSchema(ctx); err != nil {
 		return err
 	}
+	if err := s.initThinkingRoomSchema(ctx); err != nil {
+		return err
+	}
 	if err := s.initParlorSchema(ctx); err != nil {
 		return err
 	}
-	return s.migrateCitizenFantasyColumns(ctx)
+	if err := s.migrateCitizenFantasyColumns(ctx); err != nil {
+		return err
+	}
+	return s.initStardewLifeSchema(ctx)
 }
 
 func (s *Store) migrateCitizenFantasyColumns(ctx context.Context) error {

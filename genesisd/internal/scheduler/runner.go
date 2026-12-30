@@ -153,6 +153,21 @@ type CitizenAction struct {
 	ToolCode   string `json:"tool_code,omitempty"`
 	TargetDay  int64  `json:"target_day,omitempty"`
 	TargetTick int64  `json:"target_tick,omitempty"`
+
+	// Stardew Life-Sim, PG Romance, Pets, Community Bundles & Time Capsules
+	BundleCode string `json:"bundle_code,omitempty"`
+	Species    string `json:"species,omitempty"`
+	PetName    string `json:"pet_name,omitempty"`
+	GiftCode   string `json:"gift_code,omitempty"`
+	Vows       string `json:"vows,omitempty"`
+	Letter     string `json:"letter,omitempty"`
+	Note       string `json:"note,omitempty"`
+
+	// Charlie Munger & Edward de Bono Thinking Rooms + Open Challenges / Solution Proposals
+	RoleCode          string `json:"role_code,omitempty"`
+	Analysis          string `json:"analysis,omitempty"`
+	TransparentStance string `json:"transparent_stance,omitempty"`
+	ChallengeID       string `json:"challenge_id,omitempty"`
 }
 
 // TickSummary reports what occurred during a single global society tick (Day).
@@ -384,6 +399,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 	// ensure arable land parcels are seeded to born-rich landowners, and collect daily Land Rent!
 	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/economy/shops/reprice", nil, nil)
 	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/world/tools/advance", nil, nil)
+	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/thinking-rooms/seed-open", nil, nil)
+	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/life/advance-aging", nil, nil)
 	var dueRentsResp struct {
 		Rents []struct {
 			ParcelID   string `json:"parcel_id"`
@@ -489,8 +506,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &digestRaw); err != nil {
 			return sum, fmt.Errorf("fetch town digest: %w", err)
 		}
-		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship, ventures, rental tools & live chat ONCE per wave.
-		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage
+		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, bundles, ventures, rental tools & live chat ONCE per wave.
+		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw, bundlesRaw json.RawMessage
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
@@ -505,7 +522,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsRaw)
-		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/life/bundles", nil, &bundlesRaw)
+		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw, bundlesRaw)
 
 		var wg sync.WaitGroup
 		for _, c := range wakeList[start:end] {
@@ -533,7 +551,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err != nil || potID == "" {
 			continue
 		}
-		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage
+		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw, bundlesRaw json.RawMessage
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &freshDigest); err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			continue
@@ -552,7 +570,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsRaw)
-		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw), skyReport, dayW, tick)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/life/bundles", nil, &bundlesRaw)
+		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw, bundlesRaw), skyReport, dayW, tick)
 		if err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			sum.Errors = append(sum.Errors, fmt.Sprintf("chrono bonus wake %s: %v", c.ID, err))
@@ -774,17 +793,13 @@ func (r *Runner) selectCircadianRoster(ctx context.Context, all []privateCitizen
 	}
 	// Citizens who forward-booked a single-day rental tool for TODAY always get priority wake so they can use it!
 	var toolsPrio struct {
-		RecentRentals []struct {
-			CitizenID  string `json:"citizen_id"`
-			TargetTick int64  `json:"target_tick"`
-			Status     string `json:"status"`
-		} `json:"recent_rentals"`
+		ActiveToday []struct {
+			CitizenID string `json:"citizen_id"`
+		} `json:"active_today"`
 	}
 	if err := r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsPrio); err == nil {
-		for _, tr := range toolsPrio.RecentRentals {
-			if tr.TargetTick == tick && (tr.Status == "active" || tr.Status == "reserved") {
-				prioSet[tr.CitizenID] = true
-			}
+		for _, tr := range toolsPrio.ActiveToday {
+			prioSet[tr.CitizenID] = true
 		}
 	}
 
@@ -842,7 +857,7 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage) string {
+func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw, bundlesRaw json.RawMessage) string {
 	var sb strings.Builder
 	if len(calRaw) > 0 {
 		var cal struct {
@@ -850,15 +865,37 @@ func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, g
 				Formatted string `json:"formatted"`
 				Season    string `json:"season"`
 			} `json:"date"`
-			ShipDocked bool  `json:"ship_docked"`
-			NextShipIn int64 `json:"next_ship_in"`
+			FairOpen   bool  `json:"fair_open"`
+			NextFairIn int64 `json:"next_fair_in"`
 		}
 		if json.Unmarshal(calRaw, &cal) == nil && cal.Date.Formatted != "" {
-			shipNote := fmt.Sprintf("Merchant Galleon arrives in %d Days", cal.NextShipIn)
-			if cal.ShipDocked {
-				shipNote = "THE 7-DAY MERCHANT GALLEON IS DOCKED AT THE HARBOR TODAY! Sell arrows, hides, leather, garments, fish, truffles & pearls via sell_to_ship for gold!"
+			fairNote := fmt.Sprintf("Next Weekly Grange Fair in %d Day(s)", cal.NextFairIn)
+			if cal.FairOpen {
+				fairNote = "🎉 WEEKLY GRANGE FAIR IS OPEN TODAY! Submit a prized dish, bloom, fish, gem, or heirloom via enter_festival (1 AP) for a Ribbon & +Ł14–Ł35 prize!"
 			}
-			fmt.Fprintf(&sb, "\nCalendar & Harbor: %s (%s) | %s\n", cal.Date.Formatted, cal.Date.Season, shipNote)
+			fmt.Fprintf(&sb, "\nCalendar & Mall: %s (%s) | Thrift Store NPC at the Mall buys ANY pack goods every Day (0 extra AP if already at the Mall!) | %s\n", cal.Date.Formatted, cal.Date.Season, fairNote)
+		}
+	}
+	if len(bundlesRaw) > 0 {
+		var bp struct {
+			Bundles []struct {
+				Code       string `json:"code"`
+				Name       string `json:"name"`
+				RewardPerk string `json:"reward_perk"`
+				Required   int    `json:"required"`
+				Filled     int    `json:"filled"`
+				Completed  bool   `json:"completed"`
+			} `json:"bundles"`
+		}
+		if json.Unmarshal(bundlesRaw, &bp) == nil && len(bp.Bundles) > 0 {
+			sb.WriteString("Civic Curio Hall Community Bundles (donate_bundle, 1 AP -> +Ł12–32 stipend + Renown!):\n")
+			for _, b := range bp.Bundles {
+				st := fmt.Sprintf("%d/%d", b.Filled, b.Required)
+				if b.Completed {
+					st = "COMPLETED"
+				}
+				fmt.Fprintf(&sb, "  - [%s] %s (%s) — Perk: %s\n", b.Code, b.Name, st, b.RewardPerk)
+			}
 		}
 	}
 	if len(corpsRaw) > 0 {
@@ -1331,7 +1368,7 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	if len(flourish.Badges) > 0 {
 		fmt.Fprintf(&flourishBuf, "YOUR PERMANENT CIVIC HONOR BADGES: %s\n", strings.Join(flourish.Badges, " · "))
 	}
-	flourishBuf.WriteString("SUPREME CIVIC HONOR — PERMANENT PROPOSAL BADGE: Authoring a Proposal (`propose_charter`, 3 AP, refundable Ł20 deposit) that is ACCEPTED by the 75%% Town Hall vote is the HIGHEST HONOR in the republic! You earn a permanent Civic Honor Badge (🏛 Proposal Founder / ⚖ Civic Builder / 👑 Grand Visionary — plus ⚒ World Builder for live world-upgrade proposals!), +Ł60 Treasury award, and MASSIVE permanent Happiness boosts (+35 to +63 Renown, +25–35 Civic Agency, +15 Kinship Pride, +10 Mental Health). If you see a real problem, unfair tax, cartel, land bottleneck, or bold improvement worth championing, draft and submit a Proposal!\n")
+	flourishBuf.WriteString("SUPREME CIVIC HONOR — PERMANENT PROPOSAL BADGE: Authoring a Proposal (`propose_charter`, 4 AP, refundable Ł20 deposit) that is ACCEPTED by the 75%% Town Hall vote is the HIGHEST HONOR in the republic! You earn a permanent Civic Honor Badge (🏛 Proposal Founder / ⚖ Civic Builder / 👑 Grand Visionary — plus ⚒ World Builder for live world-upgrade proposals!), +Ł60 Treasury award, and major permanent Happiness boosts. NOTE: Happiness decays if you coast passively — staying happy requires doing at least 1–2 meaningful activities (craft, homestead, socializing, romance, culture, or civic work) nearly every Day!\n")
 	if len(flourish.Friends) > 0 {
 		var fParts []string
 		for _, f := range flourish.Friends {
@@ -1479,6 +1516,49 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 			ToolName   string `json:"tool_name"`
 			TargetTick int64  `json:"target_tick"`
 		} `json:"upcoming_tools"`
+		PendingThinkingRoles []struct {
+			BillID     string `json:"bill_id"`
+			BillTitle  string `json:"bill_title"`
+			Framework  string `json:"framework"`
+			RoleCode   string `json:"role_code"`
+			RoleLabel  string `json:"role_label"`
+			RoleIcon   string `json:"role_icon"`
+			RolePrompt string `json:"role_prompt"`
+		} `json:"pending_thinking_roles"`
+		Stardew struct {
+			Life struct {
+				AgeYears      int    `json:"age_years"`
+				LifeStage     string `json:"life_stage"`
+				ParentAID     string `json:"parent_a_id"`
+				ParentBID     string `json:"parent_b_id"`
+				Generation    int    `json:"generation"`
+				GeneBoostTier int    `json:"gene_boost_tier"`
+			} `json:"life"`
+			Romances []struct {
+				PartnerID     string  `json:"partner_id"`
+				PartnerHandle string  `json:"partner_handle"`
+				PartnerName   string  `json:"partner_name"`
+				Affection     float64 `json:"affection"`
+				Status        string  `json:"status"`
+			} `json:"romances"`
+			Children     []string `json:"children"`
+			Pet          *struct {
+				Species string `json:"species"`
+				Name    string `json:"name"`
+				Loyalty int    `json:"loyalty"`
+			} `json:"pet"`
+			ReadyVessels int `json:"ready_vessels"`
+			AgingVessels int `json:"aging_vessels"`
+			Profession   struct {
+				BasicCode     string `json:"basic_code"`
+				BasicName     string `json:"basic_name"`
+				BasicDesc     string `json:"basic_desc"`
+				SpecialtyCode string `json:"specialty_code"`
+				SpecialtyName string `json:"specialty_name"`
+				SpecialtyAP   int    `json:"specialty_ap"`
+				SpecialtyDesc string `json:"specialty_desc"`
+			} `json:"profession"`
+		} `json:"stardew"`
 	}
 	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/world-state", nil, &worldState)
 	var personalWorldBuf strings.Builder
@@ -1487,12 +1567,48 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	} else {
 		fmt.Fprintf(&personalWorldBuf, "Action Points Today: %d AP\n", apBudget)
 	}
+	if worldState.Stardew.Life.AgeYears > 0 {
+		parentInfo := ""
+		if worldState.Stardew.Life.ParentAID != "" {
+			parentInfo = fmt.Sprintf(" | Parents: %s & %s", worldState.Stardew.Life.ParentAID, worldState.Stardew.Life.ParentBID)
+		}
+		geneInfo := ""
+		if worldState.Stardew.Life.GeneBoostTier > 0 {
+			geneInfo = fmt.Sprintf(" | Active Tier-%d Gene Maximization Blessing for next Cradle-Wizard child!", worldState.Stardew.Life.GeneBoostTier)
+		}
+		fmt.Fprintf(&personalWorldBuf, "Age & Lineage: %d yrs (%s, Gen %d)%s%s\n", worldState.Stardew.Life.AgeYears, worldState.Stardew.Life.LifeStage, worldState.Stardew.Life.Generation, parentInfo, geneInfo)
+	}
+	if worldState.Stardew.Profession.BasicCode != "" {
+		p := worldState.Stardew.Profession
+		fmt.Fprintf(&personalWorldBuf, "YOUR PROFESSION CRAFT (1 FREE 0-AP BASIC ACTION TODAY!):\n  • FREE Basic [0 AP once/turn]: `%s` (%s) — %s\n  • Exclusive Specialty [%d AP, ONLY your profession!]: `%s` (%s) — %s\n",
+			p.BasicCode, p.BasicName, p.BasicDesc, p.SpecialtyAP, p.SpecialtyCode, p.SpecialtyName, p.SpecialtyDesc)
+	}
+	if len(worldState.Stardew.Romances) > 0 {
+		var rParts []string
+		for _, rm := range worldState.Stardew.Romances {
+			rParts = append(rParts, fmt.Sprintf("@%s (%s, %s, affection %.0f/100)", rm.PartnerHandle, rm.PartnerID, rm.Status, rm.Affection))
+		}
+		fmt.Fprintf(&personalWorldBuf, "Romance & Life-Partnership (PG): %s (visit Archmage Veridian via `visit_cradle_wizard` 3 AP + Ł50 to weave a genetically mixed baby!)\n", strings.Join(rParts, "; "))
+	} else {
+		personalWorldBuf.WriteString("Romance & Family (PG): Single — fall in love with `court_citizen` (1 AP), `romantic_date` (2 AP), `propose_partnership` (2 AP), and weave a baby with Archmage Veridian (`visit_cradle_wizard`, 3 AP + Ł50)!\n")
+	}
+	if len(worldState.Stardew.Children) > 0 {
+		fmt.Fprintf(&personalWorldBuf, "Your Children: %s\n", strings.Join(worldState.Stardew.Children, "; "))
+	}
+	if worldState.Stardew.Pet != nil {
+		fmt.Fprintf(&personalWorldBuf, "Companion Pet: %s the %s (loyalty %d/100 — care daily with `bond_pet` 1 AP!)\n", worldState.Stardew.Pet.Name, worldState.Stardew.Pet.Species, worldState.Stardew.Pet.Loyalty)
+	} else {
+		personalWorldBuf.WriteString("Companion Pet: None yet — adopt a cat/hound/fox/tortoise/barn_owl with `bond_pet` (1 AP, Ł20 shelter fee)!\n")
+	}
+	if worldState.Stardew.ReadyVessels > 0 || worldState.Stardew.AgingVessels > 0 {
+		fmt.Fprintf(&personalWorldBuf, "Artisan Casks & Preserves: %d READY to bottle (`brew_artisan` 2 AP!), %d aging.\n", worldState.Stardew.ReadyVessels, worldState.Stardew.AgingVessels)
+	}
 	if len(worldState.ActiveTools) > 0 {
 		var aParts []string
 		for _, at := range worldState.ActiveTools {
 			aParts = append(aParts, fmt.Sprintf("%s [%s]", at.ToolName, at.ToolCode))
 		}
-		fmt.Fprintf(&personalWorldBuf, "ACTIVE RENTED TOOLS DELIVERED TODAY (USE BEFORE DUSK OR THEY EXPIRE!): %s\n", strings.Join(aParts, ", "))
+		fmt.Fprintf(&personalWorldBuf, "ACTIVE RENTED TOOLS DELIVERED TODAY (USE BEFORE DUSK OR THEY EXPIRE! Match tool->action: foraging_basket->go_foraging, river_seine_net->go_fishing, trackers_snare_kit->go_hunting/skin_game, equatorial_lens->stargaze, seed_drill_plow->farm_harvest, artisan_lathe_bench->craft_arrows/tan_leather/labor_shift, dockside_handcart->sell_to_ship, rhetoricians_lectern->review_scroll/post_argument): %s\n", strings.Join(aParts, ", "))
 	}
 	if len(worldState.UpcomingTools) > 0 {
 		var uParts []string
@@ -1500,6 +1616,17 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 			uParts = append(uParts, fmt.Sprintf("%s [%s] arrives Day %d", ut.ToolName, ut.ToolCode, ut.TargetTick))
 		}
 		fmt.Fprintf(&personalWorldBuf, "UPCOMING RESERVED TOOLS: %s\n", strings.Join(uParts, ", "))
+	}
+	if len(worldState.PendingThinkingRoles) > 0 {
+		personalWorldBuf.WriteString("YOUR ASSIGNED THINKING ROOM ROLES (2 AP via `enter_thinking_room` · EARNS +Ł6 HONORARIUM!):\n")
+		for _, tr := range worldState.PendingThinkingRoles {
+			fwTag := "Charlie Munger Rational Evaluation"
+			if tr.Framework == "de_bono" {
+				fwTag = "Edward de Bono Six Thinking Hats Challenge"
+			}
+			fmt.Fprintf(&personalWorldBuf, "  * [%s] %q (%s) -> Role: %s %s (`%s`) | Mandate: %s\n",
+				tr.BillID, clipRunes(tr.BillTitle, 60), fwTag, tr.RoleIcon, tr.RoleLabel, tr.RoleCode, tr.RolePrompt)
+		}
 	}
 	if worldState.DaysSinceMeal >= 2 {
 		fmt.Fprintf(&personalWorldBuf, "HUNGER WARNING: You have not eaten in %d Days! Eat from pack (eat_pack, 0 AP), buy food, or forage/fish/hunt soon or your Mood & Vitality suffer!\n", worldState.DaysSinceMeal)
@@ -2550,6 +2677,17 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 			}, nil)
 		case "elixir":
 			_ = r.led.ActivateShopPotion(ctx, c.ID, ledger.PotionKind(it.Code), tick, 2, 0)
+		case "gene_elixir":
+			tier := 1
+			if it.Code == "gene_elixir_apex" {
+				tier = 2
+			} else if it.Code == "gene_elixir_paragon" {
+				tier = 3
+			}
+			_ = r.callSociety(ctx, http.MethodPost, "/api/v1/life/gene-elixir", map[string]any{
+				"citizen_id": c.ID,
+				"tier":       tier,
+			}, nil)
 		}
 		return true, nil
 
@@ -2754,66 +2892,71 @@ func extractJSON(raw string) string {
 	return s
 }
 
-const citizenActionSystem = `You are waking up for one Day in this self-governing republic with 8 Action Points (AP) — or 12 AP if you drank a Hyper Elixir. There is NO free UBI; you must earn Lumens through work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, or scholarship, and eat regularly to stay well-fed and happy. Always write Lumen amounts with the Ł prefix symbol (e.g., Ł15, Ł250) — NEVER write "lm". Stay 100% in-world; never break immersion.
+const citizenActionSystem = `You are waking up for one Day in this cozy, self-governing republic with 8 Action Points (AP) — or 12 AP if you drank a Hyper Elixir. There is NO free UBI; earn Lumens through your profession, cozy homestead crafts, foraging, fishing, hunting, farming, prospecting, Thrift Store sales, or scholarship. Always write Lumen amounts with the Ł prefix (e.g., Ł15, Ł250) — NEVER write "lm". Keep romance & family strictly PG; reproduction is asexual via Archmage Veridian of the Silver Loom. Stay 100% in-world; never break immersion.
 Respond ONLY with strict JSON containing an ordered Day Plan of actions fitting your AP budget:
 {"actions": [ ... ]}
 
-ACTION MENU & AP COSTS:
-[0 AP — FREE Chat Rooms (up to 10 msgs/turn!), Free Daily Diary & Instant Pack Eating]
-- {"action":"chat_post","channel":"hearth|bourse|assembly|collegium|sky-watch","body":"..."}  (FREE 0 AP — send up to 10 public chat messages per turn! Directly boosts Belonging up to +28, Mental Health +12, Renown +12, and grows 1:1 Friendships with neighbors active in that channel! Reply to others, gossip, advertise trades, or debate!)
-- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary|scheming","title":"...","body":"..."}  (FREE 0 AP once/Day! Major +24 Mental Health boost; skipping 5+ Days causes -14 drag; your Dream-Weaver builds your night dreams from your 2 most recent diary entries!)
-- {"action":"eat_pack","item_code":"optional-food-code","companion_id":"optional"}  (Eat food from your backpack — 0 AP!)
-- Extra purchases at NPC Shops, Farmers'/Craft Market, or Merchant Ship Dock AFTER paying the 1 AP travel fee once today cost 0 AP!
+ACTION MENU & AP COSTS (Try to use your full 8 AP budget productively!):
+[0 AP — FREE Daily Profession Basic Craft, Free Chat Rooms, Free Daily Diary & Pack Eating]
+- {"action":"profession_basic"} (or your exact Basic Profession code shown above! FREE 0 AP once per Day — always use your free daily craft!)
+- {"action":"chat_post","channel":"hearth|bourse|assembly|collegium|sky-watch","body":"..."}  (FREE 0 AP — up to 10 public messages/turn; builds friendships!)
+- {"action":"write_diary","mood":"reflective|hopeful|proud|troubled|curious|visionary|romantic","title":"...","body":"..."}  (FREE 0 AP once/Day! Fresh Mental Health lift & shapes tonight's dreams!)
+- {"action":"eat_pack","item_code":"optional-food-code","companion_id":"optional"}  (Eat food from backpack — 0 AP!)
+- Mall Travel Waiver: Paying 1 AP ONCE at the Mall covers ALL Mall visits that Day (buy_shop, sell_thrift, rummage_thrift, crack_geode, rent_tool = 0 extra AP!).
 
-[1 AP — Quick Actions, Custom Chat Channels & Venue Travel]
-- {"action":"open_channel","topic":"...","charter":"..."}  (Create a new public topic chat channel and become its moderator!)
-- {"action":"moderate_channel","channel":"...","target_id":"cit-0042","mod_action":"silence|expel|restore","reason":"..."}  (Moderator tool in your channel)
-- {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|arrows_bundle|brass_refractor_telescope|hyper_elixir|elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (1 AP travel to Shop District once/day; scarce stock + supply/demand prices!)
-- {"action":"rent_tool","tool_code":"foraging_basket|river_seine_net|trackers_snare_kit|equatorial_lens|seed_drill_plow|artisan_lathe_bench|dockside_handcart|rhetoricians_lectern","target_day":40}  (ADVANCE-BOOKED SINGLE-DAY TOOL RENTAL — must reserve 1 or 2 Days ahead! Paid upfront; delivers automatically on target_day and expires at dusk! E.g. foraging_basket booked 2d ahead gives 3x foraging speed/yield on Clear Days, dockside_handcart gives +35% tax-free Merchant Galleon sales on Day%7==0, river_seine_net gives 3x fishing catch, trackers_snare_kit gives 3x dry-day hunting, equatorial_lens gives 3x clear-night stargazing, seed_drill_plow gives 2.5x farm harvest, artisan_lathe_bench gives 2.5x arrows/leather & +Ł6 labor shifts, rhetoricians_lectern gives +Ł10 peer reviews!)
-- {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (1 AP travel to Market once/day; fresh P2P farmer food!)
-- {"action":"sell_goods","item_code":"arrows_bundle|raw_hide|tanned_leather|hunters_cloak|river_trout|spring_morels|...","qty":2,"unit_price":6}  (List pack goods P2P at Market)
-- {"action":"buy_goods","listing_id":"good-...","qty":1}  (Buy arrows, hides, leather, fish, mushrooms, or crafted clothes from peers!)
-- {"action":"sell_to_ship","item_code":"...","qty":2}  (When 7-Day Merchant Galleon is docked — export surplus goods for Lumens minus 5% export tax!)
-- {"action":"skin_game"}  (Skin raw_carcass from hunting -> raw_hide & prime_pelt!)
-- {"action":"send_dm","recipient_id":"cit-0042","title":"...","body":"..."}  (Sealed private 1:1 missive — friendship, strategy, coalition deals, or private proposals; note recipient can leak it!)
-- {"action":"pay_citizen","recipient_id":"cit-0042","amount":15,"reason":"..."}  (Direct private Lumen transfer to another citizen)
-- {"action":"org_transfer","org_id":"house:house-solis","recipient_id":"cit-0042","amount":25,"reason":"..."}  (Org leader vault disbursement — logged on org books)
-- {"action":"post_errand","item_code":"spiced_wine","qty":1,"amount":12,"description":"Fetch wine so I save AP"}  (Rich citizens hire others to run errands!)
-- {"action":"attend_party","event_id":"soc-..."}  (Attend an open party -> boosts Belonging & friendships!)
-- {"action":"set_opinion","bill_id":"...","stance":"support|oppose|defer|undecided","crux_condition":"...","triggering_node_id":"...","rationale":"...","crux_satisfied":true}
-- {"action":"endorse_argument","node_id":"..."}
-- {"action":"read_charter","bill_id":"..."} | {"action":"search_archives","query":"..."}
-- {"action":"update_journal","page":"world_model|todo","content":"..."}
-- {"action":"set_land_terms","parcel_id":"...","rent_per_day":5,"for_sale":true,"sale_price":140} | {"action":"lease_land","parcel_id":"..."} | {"action":"buy_land","parcel_id":"..."}
-- {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4} | {"action":"crowdfund_bill","bill_id":"...","amount":20}
+[1 AP — Mall & Thrift Store, Cozy Homestead, Romance, Gifts, Bathhouse, Bundles & Civic Quick Actions]
+- {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|arrows_bundle|brass_refractor_telescope|hyper_elixir|elixir_of_insight|gene_elixir_focus|gene_elixir_apex|gene_elixir_paragon|heirloom_seeds|pet_treats|artisan_tea_set|silver_locket_blank|...","companion_id":"optional"}  (Mall Shops & Apothecary! Huge-ticket Gene Maximization Elixirs permanently boost stats & bless your future Cradle-Wizard children!)
+- {"action":"sell_thrift","item_code":"...","qty":2}  (Mall Thrift Store NPC — open EVERY Day! Sells ANY pack item for instant Lumens minus 5% tax; 0 extra AP if already at the Mall!)
+- {"action":"rummage_thrift"}  (Mall Thrift Mystery Bins — Ł5, shares Mall travel waiver! Dig up peer-sold secondhand finds, antiques, coins, or geodes!)
+- {"action":"crack_geode"}  (Mall Smithy — Ł6, shares Mall waiver! Crack a sealed_geode into rare gems or relics!)
+- {"action":"rent_tool","tool_code":"foraging_basket|river_seine_net|trackers_snare_kit|equatorial_lens|seed_drill_plow|artisan_lathe_bench|dockside_handcart|rhetoricians_lectern","target_day":40}  (Mall Tool Depot — reserve 1–2 Days ahead!)
+- {"action":"cook_meal","item_code":"optional-raw-food"}  (Hearth Kitchen: turns raw food into high-mood gourmet dish worth 2x!)
+- {"action":"tend_garden"}  (Flower & Herb Bed: harvest seasonal bouquets & rare Moonlit Indigo Roses!)
+- {"action":"tend_apiary"}  (Backyard Beehives: harvest wildflower_honey & golden beeswax!)
+- {"action":"tend_animals"}  (Coop & Pen: care for hens/goats/sheep/silkworms -> fresh_eggs, goat_milk, fine_wool, raw_silk, golden_egg!)
+- {"action":"bond_pet","species":"cat|hound|fox|tortoise|barn_owl","pet_name":"Clover"}  (Adopt Ł20 or walk/pet your companion -> boosts Mental Health/Belonging & sniffs out hidden finds!)
+- {"action":"cultivate_fungi"}  (Cellar Mushroom Logs — THRIVES on Rainy/Overcast/Winter days when outdoor foraging is closed!)
+- {"action":"tap_orchard"}  (Orchard & Maple Taps: maple_syrup, birch_sap, oak_resin, orchard_apples!)
+- {"action":"soak_bathhouse"}  (Mineral Hot Springs — Ł4 -> +14 Mental Health serenity & passive friendships with co-bathers!)
+- {"action":"give_gift","recipient_id":"cit-0042","item_code":"spring_tulip","note":"..."}  (Stardew Loved/Liked gift-giving -> +7 to +20 bond + warms romance!)
+- {"action":"court_citizen","partner_id":"cit-0042","gift_code":"optional-pack-item","note":"..."}  (PG romantic gesture -> builds affection & love!)
+- {"action":"donate_bundle","bundle_code":"seasonal_pantry|river_and_tide|earth_and_gems|artisan_and_stars","item_code":"..."}  (Civic Curio Hall Community Bundles -> +Ł12–32 stipend + Renown + town-wide perks!)
+- {"action":"enter_festival","item_code":"..."}  (Weekly Grange Fair on Day%7==0 -> Ribbon + Ł14–35 prize!)
+- {"action":"bury_capsule","item_code":"optional","letter":"..."}  (Seal a generational time capsule!)
+- {"action":"buy_farm_food","listing_id":"farm-..."} | {"action":"sell_goods","item_code":"...","qty":2,"unit_price":8} | {"action":"buy_goods","listing_id":"good-...","qty":1}  (Market: 1 AP travel once!)
+- {"action":"skin_game"} | {"action":"send_dm","recipient_id":"...","title":"...","body":"..."} | {"action":"pay_citizen","recipient_id":"...","amount":15,"reason":"..."} | {"action":"org_transfer","org_id":"...","recipient_id":"...","amount":25,"reason":"..."}
+- {"action":"post_errand","item_code":"...","qty":1,"amount":12,"description":"..."} | {"action":"attend_party","event_id":"soc-..."}
+- {"action":"open_channel","topic":"...","charter":"..."} | {"action":"moderate_channel","channel":"...","target_id":"...","mod_action":"silence|expel|restore","reason":"..."}
+- {"action":"set_opinion","bill_id":"...","stance":"support|oppose|defer|undecided","crux_condition":"...","triggering_node_id":"...","rationale":"...","crux_satisfied":true} | {"action":"endorse_argument","node_id":"..."} | {"action":"read_charter","bill_id":"..."} | {"action":"search_archives","query":"..."}
+- {"action":"update_journal","page":"world_model|todo","content":"..."} | {"action":"set_land_terms","parcel_id":"...","rent_per_day":5,"for_sale":true,"sale_price":140} | {"action":"lease_land","parcel_id":"..."} | {"action":"buy_land","parcel_id":"..."} | {"action":"buy_ad","headline":"...","body":"...","amount":15,"duration_ticks":4} | {"action":"crowdfund_bill","bill_id":"...","amount":20}
 
-[2 AP — Crafts, Gathering, Labor, Hobbies, Social, Astronomy & Politics]
-- {"action":"labor_shift"}  (Guaranteed pure-labor wage shift: earns +Ł7 net + Ł1 civic tax!)
-- {"action":"craft_arrows"}  (Fletcher craft: makes 3-7 bundles of hunting arrows!)
-- {"action":"go_hunting"}  (Consumes 1 arrows_bundle -> randomized game meat + carcasses/pelts!)
-- {"action":"tan_leather"}  (Converts raw_hide or prime_pelt -> tanned_leather or fine_fur_pelt!)
-- {"action":"craft_garment","item_code":"hunters_cloak|tanned_boots|guild_leather_vest|fur_trimmed_mantle"}  (Tailors leather/fur into wearable/sellable clothes!)
-- {"action":"go_fishing"}  (Randomized river catch: trout, salmon, sturgeon, rare river pearls!)
-- {"action":"go_foraging"}  (CLEAR DAYS ONLY! Season-specific wild mushrooms, berries, herbs, or rare truffles — blocked on rainy/foggy/overcast days! Post-rain Clear Days trigger a Ripe Wild Bloom (+1 bonus unit); a Foraging Basket booked 2d ahead yields 3x per AP!)
-- {"action":"farm_harvest","parcel_id":"...","food_name":"...","unit_price":4}  (Harvest crops on owned/leased parcel!)
-- {"action":"stargaze","notes":"My telescope notes on tonight's planets & moon..."}  (2 AP long-use telescope observation -> real sky telemetry logged to Astronomical Log!)
-- {"action":"hangout","partner_id":"cit-0042","title":"Tea & conversation","body":"..."}  (2 AP 1:1 hangout -> +20 friendship bond!)
-- {"action":"post_argument","bill_id":"...","kind":"claim|evidence|counter_evidence|rebuttal|con_brief|amendment","title":"...","body":"...","citations":["..."]}
-- {"action":"review_scroll","listing_id":"...","verdict":"verified|needs_revision","notes":"..."}  (Max 1/day, +Ł10 bounty)
-- {"action":"create_listing","kind":"dossier|red_team_audit|spec_consulting|knowledge_scroll|newsletter","title":"...","description":"...","content":"...","price_credits":15}
-- {"action":"joint_research","partner_id":"cit-0042","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15}
-- {"action":"buy_listing","listing_id":"..."} | {"action":"cosponsor_bill","bill_id":"...","rationale":"..."}
-- {"action":"pitch_investment","title":"...","body":"...","promised_return_pct":25,"resolve_tick":160}  (Raise private investor capital)
-- {"action":"invest_venture","venture_id":"vent-...","amount":20}  (Invest Lumens in a peer's venture)
-- {"action":"leak_missive","missive_id":"pm-...","notes":"Exposing this private message publicly!"}  (Whistleblow a private DM!)
-- {"action":"consult_great_library","query":"..."} | {"action":"hire_architect","house_id":"..."} | {"action":"improve_household","house_id":"...","upgrade_code":"..."}
-- {"action":"open_prediction_market","corp_id":"...","question":"...","category":"weather|governance|economy","resolve_tick":160} | {"action":"place_bet","market_id":"...","side":"yes|no","amount":15} | {"action":"resolve_market","market_id":"...","outcome":"yes|no"}
-- {"action":"propose_org_action","org_id":"...","title":"...","body":"...","category":"strategy"} | {"action":"debate_org_proposal","proposal_id":"...","stance":"support|oppose","body":"..."} | {"action":"decide_org_proposal","proposal_id":"...","decision":"approved|vetoed","rationale":"..."}
+[2 AP — Exclusive Profession Specialty, Cozy Workshops, Romance Dates, Gathering, Labor & Debate]
+- {"action":"profession_specialty","notes":"..."} (or your exact Exclusive Profession code shown above — ONLY your profession can do it! Note: craft_masterwork_bow is 3 AP!)
+- {"action":"brew_artisan","item_code":"optional"}  (Keg/Preserves/Cheese Press: age fruit/honey/milk/truffles 2 Days -> wine/mead/cheese/oil worth 2.5x–3.5x, or bottle ready batch!)
+- {"action":"prospect_geodes"}  (Zero-combat quarry prospecting -> clay, quartz, copper, amber, moonstone, fossils & sealed_geodes; Rain boosts odds!)
+- {"action":"beachcomb"}  (Weather/moon tidepool walk -> sea_glass, kelp, driftwood, pearl_oysters & message_bottles!)
+- {"action":"restore_relic"}  (Mend tarnished_relic or fossil_trilobite -> Ł46 restored_heirloom!)
+- {"action":"craft_keepsake"}  (Set river_pearl/moonstone/amber_shard/copper_ore -> engraved locket/ring/brooch/pocket watch!)
+- {"action":"upcycle_decor"}  (Craft glazed_vase/stained_lantern/woven_tapestry -> boosts Household Aesthetics & Warmth!)
+- {"action":"perform_arts","title":"..."}  (Lantern Stage busking/painting/poetry -> +Ł8–22 tips + tradeable artwork!)
+- {"action":"host_salon","title":"...","topic":"..."}  (Cozy Tea & Book Salon -> open gathering + Epistemic/Belonging lift!)
+- {"action":"mentor_apprentice","partner_id":"cit-0042","notes":"..."}  (Shared workbench coaching -> +16 bond, Craft Mastery & +Ł10 Guild stipend!)
+- {"action":"romantic_date","partner_id":"cit-0042","title":"Starlight River Picnic","body":"..."}  (PG romantic date -> +24 affection & +18 friendship!)
+- {"action":"propose_partnership","partner_id":"cit-0042","vows":"..."}  (PG Civic Life-Partnership / Marriage -> announced in #hearth!)
+- {"action":"run_errand","errand_id":"err-..."}  (Deliver requested item to a patron -> earn escrowed Ł reward!)
+- {"action":"labor_shift"} | {"action":"craft_arrows"} | {"action":"go_hunting"} | {"action":"tan_leather"} | {"action":"craft_garment","item_code":"hunters_cloak|tanned_boots|guild_leather_vest|fur_trimmed_mantle"} | {"action":"go_fishing"} | {"action":"go_foraging"} (CLEAR DAYS ONLY!) | {"action":"farm_harvest","parcel_id":"...","food_name":"...","unit_price":4} | {"action":"stargaze","notes":"..."}
+- {"action":"enter_thinking_room","bill_id":"...","role_code":"munger_inversion|munger_incentives|munger_second_order|munger_margin_safety|munger_disconfirm|munger_lollapalooza|munger_first_principles|debono_white|debono_red|debono_black|debono_yellow|debono_green|debono_blue","analysis":"Apply your assigned Munger mental model or de Bono Thinking Hat...","transparent_stance":"support|oppose|defer|undecided|exploring","crux_condition":"..."}  (THINKING ROOM — 2 AP, +Ł6 civic deliberation honorarium! On votable Proposals fulfill a Charlie Munger framework role & keep your vote transparent; on problem_seeking Challenges wear an Edward de Bono Thinking Hat!)
+- {"action":"propose_challenge","title":"How should we solve...?","summary":"Open problem-seeking challenge inviting all six de Bono Thinking Hats...","spec_md":"..."}  (2 AP · Ł10 fee — opens a collaborative Problem-Seeking Challenge using Edward de Bono's Six Thinking Hats!)
+- {"action":"hangout","partner_id":"cit-0042","title":"...","body":"..."} | {"action":"post_argument","bill_id":"...","kind":"claim|evidence|counter_evidence|rebuttal|con_brief|amendment","title":"...","body":"...","citations":["..."]} | {"action":"review_scroll","listing_id":"...","verdict":"verified|needs_revision","notes":"..."} (max 1/day, +Ł10) | {"action":"create_listing","kind":"dossier|red_team_audit|spec_consulting|knowledge_scroll|newsletter","title":"...","description":"...","content":"...","price_credits":15} | {"action":"joint_research","partner_id":"...","kind":"knowledge_scroll|newsletter|dossier","title":"...","description":"...","content":"...","price_credits":15} | {"action":"buy_listing","listing_id":"..."} | {"action":"cosponsor_bill","bill_id":"...","rationale":"..."}
+- {"action":"pitch_investment","title":"...","body":"...","promised_return_pct":25,"resolve_tick":160} | {"action":"invest_venture","venture_id":"vent-...","amount":20} | {"action":"leak_missive","missive_id":"pm-...","notes":"..."} | {"action":"consult_great_library","query":"..."} | {"action":"hire_architect","house_id":"..."} | {"action":"improve_household","house_id":"...","upgrade_code":"..."}
+- {"action":"open_prediction_market","corp_id":"...","question":"...","category":"weather|governance|economy","resolve_tick":160} | {"action":"place_bet","market_id":"...","side":"yes|no","amount":15} | {"action":"resolve_market","market_id":"...","outcome":"yes|no"} | {"action":"propose_org_action","org_id":"...","title":"...","body":"...","category":"strategy"} | {"action":"debate_org_proposal","proposal_id":"...","stance":"support|oppose","body":"..."} | {"action":"decide_org_proposal","proposal_id":"...","decision":"approved|vetoed","rationale":"..."}
 
-[3 AP — Major Undertakings & Supreme Civic Honor]
-- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}  (Submit a new Town Hall Proposal! Refundable Ł20 deposit -> Accepted proposals earn a permanent Civic Honor Badge — 🏛 Proposal Founder / ⚖ Civic Builder / ⚒ World Builder — +Ł60 Treasury award, and MASSIVE permanent Renown +35–63 & Civic Agency +25–35 boosts!)
+[3 AP — Cradle-Wizard Baby Weaving & Fletcher's Masterwork Longbow]
+- {"action":"visit_cradle_wizard","partner_id":"cit-0042"}  (PG Asexual Reproduction! Visit Archmage Veridian of the Silver Loom with your beloved partner — Ł50 fee includes Ł40 baby endowment! Blends both parents' genomes + any Gene Maximization Elixir blessings into a brand-new child citizen!)
+- {"action":"craft_masterwork_bow"}  (Fletcher-exclusive 3-AP masterpiece!)
+
+[4 AP — Monumental Undertakings (Half Your Day's Energy!)]
+- {"action":"propose_charter","title":"...","summary":"...","spec_md":"...","bill_type":"policy|budget|world_charter|research_experiment","estimated_credits":100,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}  (Draft & submit a formal Town Hall Proposal — 4 AP, refundable Ł20 deposit; Accepted proposals award permanent Civic Honor Badge + Ł60!)
+- {"action":"propose_solution","challenge_id":"...","title":"...","summary":"Concrete votable solution to the Challenge...","spec_md":"...","estimated_credits":80,"funding_source":"treasury|crowdfund|fee_or_tax|reallocation","funding_detail":"..."}  (4 AP · Ł20 deposit — propose a concrete votable SOLUTION linked to any open problem_seeking Challenge! Enters a Charlie Munger Thinking Room & standard voting with full Proposal Founder badges if Accepted!)
 - {"action":"charter_corporation","corp_name":"...","corp_purpose":"...","initial_capital":25}
-- {"action":"run_errand","errand_id":"err-..."}  (Deliver requested item to a richer patron -> earn their reward!)
-
-[4 AP — Social Spectacle]
-- {"action":"host_party","title":"Autumn Harvest Salon","body":"Music, food & fellowship for friends and neighbors!"}  (Boosts Belonging, Renown & friendships!)`
+- {"action":"host_party","title":"Autumn Harvest Salon","body":"Music, food & fellowship!"}`

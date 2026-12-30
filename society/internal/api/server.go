@@ -120,6 +120,8 @@ func (s *Server) routes() {
 	s.registerCoreEconomyRoutes()
 	s.registerWorldSystemsRoutes()
 	s.registerParlorRoutes()
+	s.registerThinkingRoomRoutes()
+	s.registerStardewLifeRoutes()
 }
 
 func (s *Server) isGenesisAuth(r *http.Request) bool {
@@ -450,6 +452,11 @@ func (s *Server) handleProposeBill(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		mapStoreErr(w, err)
 		return
+	}
+	// Automatically delegate Charlie Munger (votable proposals) or Edward de Bono (problem_seeking) Thinking Room roles!
+	_, _ = s.st.SeedThinkingRoomRoles(r.Context(), bill.ID, string(bill.BillType), bill.Title, bill.ProposerID, bill.OpenedTick)
+	if in.ChallengeID != "" {
+		_ = s.st.LinkChallengeSolution(r.Context(), in.ChallengeID, bill.ID, bill.ProposerID, bill.OpenedTick)
 	}
 	writeJSON(w, http.StatusCreated, bill)
 }
@@ -789,6 +796,11 @@ func (s *Server) handleDivineDecree(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		mapStoreErr(w, err)
 		return
+	}
+	// Automatically delegate Charlie Munger (votable proposals) or Edward de Bono (problem_seeking) Thinking Room roles!
+	_, _ = s.st.SeedThinkingRoomRoles(r.Context(), bill.ID, string(bill.BillType), bill.Title, bill.ProposerID, bill.OpenedTick)
+	if in.ChallengeID != "" {
+		_ = s.st.LinkChallengeSolution(r.Context(), in.ChallengeID, bill.ID, bill.ProposerID, bill.OpenedTick)
 	}
 	writeJSON(w, http.StatusCreated, bill)
 }
