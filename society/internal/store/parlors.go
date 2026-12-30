@@ -252,13 +252,9 @@ func (s *Store) OpenParlor(ctx context.Context, citizenID, topic, wardenID, char
 		}
 		id := slug
 		var exists int
-		_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlors WHERE id=?)`, id).Scan(&exists)
+		_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlors WHERE id=? AND status='active')`, id).Scan(&exists)
 		if exists != 0 {
-			rid, err := newParlorID("ch")
-			if err != nil {
-				return err
-			}
-			id = slug + "-" + rid[len(rid)-4:]
+			return fmt.Errorf("%w: channel #%s already exists — post there instead of creating a duplicate", ErrInvalidInput, id)
 		}
 		name := "#" + id
 		_, err = tx.ExecContext(ctx, `INSERT INTO parlors
