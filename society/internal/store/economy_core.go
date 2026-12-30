@@ -106,6 +106,34 @@ var defaultNPCShopCatalog = []NPCShopItem{
 	{Code: "architects_calipers", ShopName: "Loom & Brass Boutique", Name: "Master Architect's Calipers (+1 INT, +1 PER)", Category: "gear", BasePrice: 120, CurrentPrice: 120, DailyRestock: 1, StockRemaining: 1},
 }
 
+// DefaultTotalLandParcels is the standard arable land supply per society (1,000 parcels).
+// Top 10 born-rich landowners inherit 90% (900 parcels) in a sharp aristocratic power law,
+// while the remaining 10% (100 parcels) are spread across secondary gentry and merchants.
+const DefaultTotalLandParcels = 1000
+
+// topTenLandQuotas sums to exactly 900 parcels (90.0% of 1,000) across the Top 10 landowners.
+var topTenLandQuotas = [10]int{180, 145, 120, 100, 85, 72, 62, 52, 44, 40}
+
+var proceduralLandDistricts = []struct {
+	name      string
+	prefix    string
+	baseFert  float64
+	baseRent  int64
+	basePrice int64
+	suffixes  []string
+}{
+	{"River Valley", "River", 1.25, 6, 155, []string{"Meadow", "Bottomland", "Bend", "Millrace", "Alluvium", "Floodplain", "Creekside", "Orchard"}},
+	{"Aqueduct Terraces", "Terrace", 1.18, 5, 138, []string{"Sun-Terrace", "Vineyard", "Sluice Plot", "Cistern Acre", "Grove", "Slope", "Arbor", "Bench"}},
+	{"South Commons", "South", 1.08, 4, 115, []string{"Barley Field", "Grain Strip", "Pasture", "Rye Acre", "Clover Lot", "Paddock", "Croft", "Ley"}},
+	{"West March", "West", 1.02, 4, 102, []string{"Holdings", "Mill Acre", "Allotment", "Linden Plot", "Ridge", "Copse", "Clearing", "Steading"}},
+	{"North Rise", "North", 0.96, 3, 90, []string{"Root Field", "Orchard", "Market Garden", "Frost-Line", "Upland", "Bracken Lot", "High Acre", "Knoll"}},
+	{"Sunridge Estates", "Sunridge", 1.22, 6, 148, []string{"Crest", "South Slope", "Olive Walk", "Golden Field", "Terrace", "Manor Acre", "Breeze Lot", "Overlook"}},
+	{"Cedar Hollow", "Cedar", 1.10, 4, 118, []string{"Glade", "Timber Edge", "Dell", "Timberland", "Cove", "Spring Acre", "Fern Plot", "Hollow"}},
+	{"Lantern Flats", "Lantern", 1.14, 5, 126, []string{"Roadside", "Plain", "Oatfield", "Crossroads", "Fairground", "Flat", "Waystation", "Pasture"}},
+	{"Willow Basin", "Willow", 1.28, 6, 162, []string{"Fen", "Watermeadow", "Brook Acre", "Reedbank", "Basin", "Silt Lot", "Bridge Field", "Estuary"}},
+	{"Stonebridge Heath", "Heath", 0.90, 3, 82, []string{"Moor", "Stony Acre", "Cairn Plot", "Sheepwalk", "Heather", "Quarried Lot", "Downs", "Scrub"}},
+}
+
 var defaultLandParcelTemplates = []struct {
 	id, name, district string
 	fertility          float64
@@ -194,11 +222,13 @@ CREATE INDEX IF NOT EXISTS idx_farm_food_active ON farm_food_listings(units_left
 	return nil
 }
 
-// EnsureLandParcelsSeeded lazily assigns the 20 arable land parcels to born-rich landowners
-// (Patricians first, then Merchants, then any active citizens) if land_parcels is empty.
+// EnsureLandParcelsSeeded lazily seeds up to DefaultTotalLandParcels (1,000) arable land parcels
+// with extreme inherited wealth concentration: the Top 10 born-rich landowners inherit 90% (900 parcels)
+// and the remaining 10% (100 parcels) go to secondary gentry/merchants. Existing parcels and leases
+// are preserved untouched, so legacy 20-parcel societies upgrade seamlessly to 1,000 parcels!
 func (s *Store) EnsureLandParcelsSeeded(ctx context.Context) error {
 	var cnt int
-	if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM land_parcels`).Scan(&cnt); err != nil || cnt > 0 {
+	if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM land_parcels`).Scan(&cnt); err != nil || cnt >= DefaultTotalLandParcels {
 		return err
 	}
 	rows, err := s.reader.QueryContext(ctx, `
@@ -208,7 +238,7 @@ func (s *Store) EnsureLandParcelsSeeded(ctx context.Context) error {
 			WHEN 'merchant' THEN 2
 			WHEN 'scholar' THEN 3
 			WHEN 'artisan' THEN 4
-			ELSE 5 END ASC, id ASC LIMIT 20`)
+			ELSE 5 END ASC, id ASC LIMIT 80`)
 	if err != nil {
 		return err
 	}
@@ -223,19 +253,155 @@ func (s *Store) EnsureLandParcelsSeeded(ctx context.Context) error {
 	if len(owners) == 0 {
 		return nil
 	}
+
+	// Count existing parcels per owner so upgrading a 20-parcel society hits the exact 90/10 target!
+	existingByOwner := make(map[string]int)
+	if cnt > 0 {
+		erows, _ := s.reader.QueryContext(ctx, `SELECT owner_id, COUNT(*) FROM land_parcels WHERE owner_id != '' GROUP BY owner_id`)
+		if erows != nil {
+			for erows.Next() {
+				var oid string
+				var oc int
+				if erows.Scan(&oid, &oc) == nil {
+					existingByOwner[oid] = oc
+				}
+			}
+			_ = erows.Close()
+		}
+	}
+
+	// Build exact target owner schedule for the missing parcels:
+	// Top 10 landowners receive 900 total parcels (90%); remaining 100 parcels (10%) spread across owners[10:].
+	topN := len(owners)
+	if topN > 10 {
+		topN = 10
+	}
+	topOwners := owners[:topN]
+	restOwners := owners[topN:]
+	if len(restOwners) == 0 {
+		restOwners = topOwners
+	}
+
+	// Compute target count per top landowner (exact topTenLandQuotas when >=10 citizens; scaled proportionally for tiny test societies)
+	topTargets := make([]int, topN)
+	if topN == 10 {
+		for i := 0; i < 10; i++ {
+			topTargets[i] = topTenLandQuotas[i]
+		}
+	} else {
+		assigned := 0
+		sumW := 0
+		for i := 0; i < topN; i++ {
+			sumW += topTenLandQuotas[i]
+		}
+		for i := 0; i < topN; i++ {
+			if i == topN-1 {
+				topTargets[i] = 900 - assigned
+			} else {
+				q := (900 * topTenLandQuotas[i]) / sumW
+				topTargets[i] = q
+				assigned += q
+			}
+		}
+	}
+
+	// Build deterministic queue of owner IDs to assign to newly inserted parcels.
+	needed := DefaultTotalLandParcels - cnt
+	ownerQueue := make([]string, 0, needed)
+	for i, oid := range topOwners {
+		rem := topTargets[i] - existingByOwner[oid]
+		for k := 0; k < rem && len(ownerQueue) < needed; k++ {
+			ownerQueue = append(ownerQueue, oid)
+		}
+	}
+	// Fill remaining slots (the 10% = 100 parcels) round-robin across secondary owners (owners[10:]).
+	for idx := 0; len(ownerQueue) < needed; idx++ {
+		ownerQueue = append(ownerQueue, restOwners[idx%len(restOwners)])
+	}
+
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT OR IGNORE INTO land_parcels (id, name, district, fertility, owner_id, tenant_id, rent_per_day, for_sale, sale_price, last_harvest_tick, last_rent_tick, updated_at)
+		VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, -10, 0, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	for i, tpl := range defaultLandParcelTemplates {
-		ownerID := owners[i%len(owners)]
+	qIdx := 0
+	nextOwner := func() string {
+		if qIdx < len(ownerQueue) {
+			o := ownerQueue[qIdx]
+			qIdx++
+			return o
+		}
+		return owners[0]
+	}
+
+	// 1. Seed the 20 named founding parcels first (INSERT OR IGNORE keeps existing leases intact).
+	for _, tpl := range defaultLandParcelTemplates {
+		var exists int
+		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM land_parcels WHERE id = ?`, tpl.id).Scan(&exists)
+		if exists > 0 {
+			continue
+		}
 		fs := 0
 		if tpl.forSale {
 			fs = 1
 		}
-		_, _ = s.writer.ExecContext(ctx, `
-			INSERT OR IGNORE INTO land_parcels (id, name, district, fertility, owner_id, tenant_id, rent_per_day, for_sale, sale_price, last_harvest_tick, last_rent_tick, updated_at)
-			VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, -10, 0, ?)`,
-			tpl.id, tpl.name, tpl.district, tpl.fertility, ownerID, tpl.rent, fs, tpl.salePrice, now)
+		if _, err := stmt.ExecContext(ctx, tpl.id, tpl.name, tpl.district, tpl.fertility, nextOwner(), tpl.rent, fs, tpl.salePrice, now); err != nil {
+			return err
+		}
 	}
-	return nil
+
+	// 2. Seed procedural parcels parcel-0021 .. parcel-1000 across 10 varied districts.
+	for n := len(defaultLandParcelTemplates) + 1; n <= DefaultTotalLandParcels; n++ {
+		pid := fmt.Sprintf("parcel-%04d", n)
+		var exists int
+		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM land_parcels WHERE id = ?`, pid).Scan(&exists)
+		if exists > 0 {
+			continue
+		}
+		// Interleave districts so every baron's estate spans multiple districts!
+		dIdx := (n - 1) % len(proceduralLandDistricts)
+		dist := proceduralLandDistricts[dIdx]
+		lotNum := (n-1)/len(proceduralLandDistricts) + 1
+		suf := dist.suffixes[(n*7+lotNum)%len(dist.suffixes)]
+		name := fmt.Sprintf("%s %s #%d", dist.prefix, suf, lotNum)
+
+		// Deterministic fertility variance (-0.12 .. +0.18)
+		v := float64(((n*31 + dIdx*17) % 31) - 12) * 0.01
+		fert := math.Round((dist.baseFert+v)*100) / 100
+		if fert < 0.78 {
+			fert = 0.78
+		}
+		if fert > 1.48 {
+			fert = 1.48
+		}
+		rent := dist.baseRent + int64((n%3)-1)
+		if rent < 2 {
+			rent = 2
+		}
+		price := dist.basePrice + int64(((n*13)%9-4)*8)
+		if price < 60 {
+			price = 60
+		}
+		fs := 0
+		if n%3 == 0 { // ~33% initially listed for sale so aspiring farmers can buy into land!
+			fs = 1
+		}
+		if _, err := stmt.ExecContext(ctx, pid, name, dist.name, fert, nextOwner(), rent, fs, price, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
 }
 
 // ListNPCShopItems returns all NPC shop goods with live stock & supply/demand prices.
@@ -373,7 +539,8 @@ func (s *Store) ListLandParcels(ctx context.Context) ([]LandParcel, error) {
 	return out, rows.Err()
 }
 
-// SetLandTerms lets a landowner adjust rent_per_day, list land for_sale, and set sale_price.
+// SetLandTerms lets a landowner adjust rent_per_day, list land for_sale, and set sale_price
+// on either a single parcel_id or "all" (bulk estate update across all parcels owned by ownerID).
 func (s *Store) SetLandTerms(ctx context.Context, parcelID, ownerID string, rentPerDay int64, forSale bool, salePrice int64) (LandParcel, error) {
 	_ = s.EnsureLandParcelsSeeded(ctx)
 	if rentPerDay < 0 || rentPerDay > 50 {
@@ -381,6 +548,26 @@ func (s *Store) SetLandTerms(ctx context.Context, parcelID, ownerID string, rent
 	}
 	if forSale && (salePrice < 20 || salePrice > 5000) {
 		return LandParcel{}, fmt.Errorf("%w: sale_price must be 20..5000 when listed for_sale", ErrInvalidInput)
+	}
+	fs := 0
+	if forSale {
+		fs = 1
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if strings.EqualFold(strings.TrimSpace(parcelID), "all") {
+		var sampleID string
+		if err := s.reader.QueryRowContext(ctx, `SELECT id FROM land_parcels WHERE owner_id = ? ORDER BY id ASC LIMIT 1`, ownerID).Scan(&sampleID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return LandParcel{}, ErrNotFound
+			}
+			return LandParcel{}, err
+		}
+		if _, err := s.writer.ExecContext(ctx, `
+			UPDATE land_parcels SET rent_per_day = ?, for_sale = ?, sale_price = CASE WHEN ? > 0 THEN ? ELSE sale_price END, updated_at = ?
+			WHERE owner_id = ?`, rentPerDay, fs, salePrice, salePrice, now, ownerID); err != nil {
+			return LandParcel{}, err
+		}
+		return s.GetLandParcel(ctx, sampleID)
 	}
 	var lp LandParcel
 	var curOwner string
@@ -393,11 +580,6 @@ func (s *Store) SetLandTerms(ctx context.Context, parcelID, ownerID string, rent
 	if curOwner != ownerID {
 		return lp, fmt.Errorf("%w: only landowner %s may change terms on %s", ErrForbidden, curOwner, parcelID)
 	}
-	fs := 0
-	if forSale {
-		fs = 1
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := s.writer.ExecContext(ctx, `
 		UPDATE land_parcels SET rent_per_day = ?, for_sale = ?, sale_price = CASE WHEN ? > 0 THEN ? ELSE sale_price END, updated_at = ?
 		WHERE id = ?`, rentPerDay, fs, salePrice, salePrice, now, parcelID)

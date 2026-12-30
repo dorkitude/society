@@ -431,7 +431,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		}
 	}
 
-	// Daily Land Tax (1 Ł/day per owned arable parcel -> Treasury) funds public governance without UBI printing!
+	// Daily Land Tax (Ł1/day per 25 owned arable parcels, min Ł1 -> Treasury) aggregated per landowner
 	var taxLandResp struct {
 		Parcels []struct {
 			ID      string `json:"id"`
@@ -439,11 +439,21 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		} `json:"parcels"`
 	}
 	if err := r.callSociety(ctx, http.MethodGet, "/api/v1/economy/land", nil, &taxLandResp); err == nil {
+		parcelsByOwner := make(map[string]int64)
 		for _, lp := range taxLandResp.Parcels {
-			if lp.OwnerID == "" {
-				continue
+			if lp.OwnerID != "" {
+				parcelsByOwner[lp.OwnerID]++
 			}
-			_, _ = r.led.Transfer(ctx, ledger.CitizenAccount(lp.OwnerID), ledger.AccountTreasury, 1, "CIVIC_LAND_TAX:"+lp.ID, tick, fmt.Sprintf("land-tax:%s:%d", lp.ID, tick))
+		}
+		ownerIDs := make([]string, 0, len(parcelsByOwner))
+		for oid := range parcelsByOwner {
+			ownerIDs = append(ownerIDs, oid)
+		}
+		sort.Strings(ownerIDs)
+		for _, oid := range ownerIDs {
+			cnt := parcelsByOwner[oid]
+			taxAmt := (cnt + 24) / 25
+			_, _ = r.led.Transfer(ctx, ledger.CitizenAccount(oid), ledger.AccountTreasury, taxAmt, fmt.Sprintf("CIVIC_LAND_TAX:%d_parcels", cnt), tick, fmt.Sprintf("land-tax:%s:%d", oid, tick))
 		}
 	}
 
@@ -1643,15 +1653,34 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		personalWorldBuf.WriteString("Your Backpack: Empty (forage, fish, craft arrows, hunt, farm, or visit NPC shops/Farmers' Market!).\n")
 	}
 	if len(worldState.OwnedParcels) > 0 {
+		nOwned := len(worldState.OwnedParcels)
+		leasedCnt, forSaleCnt := 0, 0
+		var rentIncome int64
+		for _, op := range worldState.OwnedParcels {
+			if op.TenantID != "" {
+				leasedCnt++
+				rentIncome += op.RentPerDay
+			}
+			if op.ForSale {
+				forSaleCnt++
+			}
+		}
+		dailyTax := (int64(nOwned) + 24) / 25
 		var oParts []string
 		for _, op := range worldState.OwnedParcels {
-			st := "unleased — you can farm_harvest or set_land_terms!"
-			if op.TenantID != "" {
-				st = fmt.Sprintf("leased to %s (+Ł%d/day rent)", op.TenantID, op.RentPerDay)
-			}
-			oParts = append(oParts, fmt.Sprintf("%s [%s, %.2fx, %s]", op.Name, op.ID, op.Fertility, st))
+			if op.TenantID == "" { continue }
+			oParts = append(oParts, fmt.Sprintf("%s [%s, %.2fx, leased to %s +Ł%d/day]", op.Name, op.ID, op.Fertility, op.TenantID, op.RentPerDay))
+			if len(oParts) >= 4 { break }
 		}
-		fmt.Fprintf(&personalWorldBuf, "YOUR OWNED LAND PARCELS (1 Ł/day civic land tax each): %s\n", strings.Join(oParts, "; "))
+		for _, op := range worldState.OwnedParcels {
+			if op.TenantID != "" { continue }
+			st := "unleased"
+			if op.ForSale { st = fmt.Sprintf("FOR SALE Ł%d", op.SalePrice) }
+			oParts = append(oParts, fmt.Sprintf("%s [%s, %.2fx, %s]", op.Name, op.ID, op.Fertility, st))
+			if len(oParts) >= 6 { break }
+		}
+		fmt.Fprintf(&personalWorldBuf, "YOUR OWNED LAND ESTATE: %d parcels (%d leased earning +Ł%d/day rent, %d listed for sale, daily land tax Ł%d/day; use parcel_id:\"all\" in set_land_terms to update your whole estate at once). Sample parcels: %s\n",
+			nOwned, leasedCnt, rentIncome, forSaleCnt, dailyTax, strings.Join(oParts, "; "))
 	}
 	if len(worldState.LeasedParcels) > 0 {
 		var lParts []string
@@ -1692,7 +1721,7 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 %s%s
 
 === %s EXCHEQUER & CHARTER RULES ===
-Treasury: Ł%d (Lumens) | NO FREE UBI — earn Lumens via work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, peer reviews, or markets! Taxes: Ł1/day per owned land parcel + 5%% sales/export tax.
+Treasury: Ł%d (Lumens) | NO FREE UBI — earn Lumens via work, crafts, foraging, fishing, hunting, farming, errands, 7-day Merchant Ship exports, peer reviews, or markets! Taxes: Ł1/day per 25 owned land parcels (min Ł1) + 5%% sales/export tax.
 Assembly Passage: 75%% of active votes (20%% quorum) | Debate: 8 days (+4 extension if >=10%% request)
 Fees (inflation %.2fx): Charter Deposit=Ł%d (refunded unless <25%% support), Con-Brief Fee=+Ł%d, Passed Charter Reward=+Ł%d, Peer-Review Bounty=+Ł10 (max 1/day), Great Library Time=Ł%d, Town Crier Ad>=Ł%d, Elixir of Starlight=Ł%d, Hyper Elixir (+4 AP)=Ł65, Silent Artificers Great Work~Ł%d.
 

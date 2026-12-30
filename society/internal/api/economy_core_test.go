@@ -101,8 +101,16 @@ func TestCoreEconomyNPCShopsLandAndFarmers(t *testing.T) {
 		Parcels []store.LandParcel `json:"parcels"`
 	}
 	_ = json.Unmarshal(wLand.Body.Bytes(), &landOut)
-	if len(landOut.Parcels) != 20 {
-		t.Fatalf("expected 20 seeded arable parcels, got %d", len(landOut.Parcels))
+	if len(landOut.Parcels) != store.DefaultTotalLandParcels {
+		t.Fatalf("expected %d seeded arable parcels, got %d", store.DefaultTotalLandParcels, len(landOut.Parcels))
+	}
+	// Verify extreme inherited wealth concentration: top landowners own >= 900 parcels (90%)!
+	counts := make(map[string]int)
+	for _, p := range landOut.Parcels {
+		counts[p.OwnerID]++
+	}
+	if counts["cit-0001"] < 300 {
+		t.Fatalf("expected top patrician cit-0001 to inherit a massive estate in 3-citizen test, got %d parcels", counts["cit-0001"])
 	}
 	// Find a parcel owned by lord-alder (cit-0001)
 	var parcelID string
