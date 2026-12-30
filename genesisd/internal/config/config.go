@@ -27,7 +27,9 @@ type Config struct {
 	InitialCitizens   int     `json:"initial_citizens"`
 	Seed              uint64  `json:"seed"`
 	TicksPerDay       int     `json:"ticks_per_day"`
+	MaxWakesPerDay    int     `json:"max_wakes_per_day,omitempty"` // 0 = EVERY active citizen wakes every Day!
 	MonthlyBudgetUSD  float64 `json:"monthly_budget_usd"`
+	DailyBudgetUSD    float64 `json:"daily_budget_usd,omitempty"`  // Optional hard daily USD spend ceiling (0 = unlimited within monthly cap)
 	SREReservePercent int     `json:"sre_reserve_percent"` // Reserved % of budget kept strictly for crash recovery
 	ClimateBiome      string  `json:"climate_biome,omitempty"` // Procedural seasonal climate biome (temperate_coastal | subarctic_maritime | continental_four_season | arid_highland | monsoon_archipelago)
 	WeatherLat        float64 `json:"weather_lat"`             // Observer latitude for J2000 night-sky astronomy (and legacy climate fallback)

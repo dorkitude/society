@@ -286,7 +286,18 @@ func (r *Runner) EnsureHealthyOrRecover(ctx context.Context) (recovered bool, er
 func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 	var sum TickSummary
 
-	// 0. Live SRE health check & auto-recovery before touching society.
+	// 0a. Enforce hard daily USD spend ceiling if configured (guards against exceeding daily API limits).
+	if r.cfg.DailyBudgetUSD > 0 {
+		todayUTC := time.Now().UTC().Format("2006-01-02")
+		if spentMicro, derr := r.led.DailySpendMicroUSD(ctx, todayUTC); derr == nil {
+			capMicro := int64(r.cfg.DailyBudgetUSD * float64(config.MicroUSDPerDollar))
+			if spentMicro >= capMicro {
+				return sum, fmt.Errorf("daily USD budget ceiling reached for %s ($%.2f / $%.2f)", todayUTC, float64(spentMicro)/1e6, r.cfg.DailyBudgetUSD)
+			}
+		}
+	}
+
+	// 0b. Live SRE health check & auto-recovery before touching society.
 	if rec, err := r.EnsureHealthyOrRecover(ctx); err != nil {
 		return sum, fmt.Errorf("sre recovery failed: %w", err)
 	} else if rec {
@@ -485,12 +496,12 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		}
 	}
 
-	// 4. Select Wake Roster: for small societies (<=30), wake everyone; for large republics (>30),
-	// wake priority citizens (unread Providence/Con-Briefs/sales) + longest-sleeping Circadian Watch cohort (~70/tick).
+	// 4. Select Wake Roster: by default EVERY active citizen wakes EVERY Day (maxWakes == 0).
+	// An optional rolling cohort cap only activates if MaxWakesPerTick or cfg.MaxWakesPerDay > 0.
 	wakeList := citResp.Citizens
 	maxWakes := r.MaxWakesPerTick
-	if maxWakes <= 0 && len(citResp.Citizens) > 30 {
-		maxWakes = 70
+	if maxWakes <= 0 {
+		maxWakes = r.cfg.MaxWakesPerDay
 	}
 	if maxWakes > 0 && len(citResp.Citizens) > maxWakes {
 		wakeList = r.selectCircadianRoster(ctx, citResp.Citizens, maxWakes, tick)

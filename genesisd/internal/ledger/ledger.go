@@ -392,6 +392,13 @@ func MonthKey(t time.Time) string {
 	return t.UTC().Format("2006-01")
 }
 
+// DailySpendMicroUSD returns total reserved + finalized real USD spend on a UTC date ("YYYY-MM-DD").
+func (l *Ledger) DailySpendMicroUSD(ctx context.Context, utcDate string) (int64, error) {
+	var total sql.NullInt64
+	err := l.reader.QueryRowContext(ctx, `SELECT COALESCE(SUM(micro_usd), 0) FROM usd_spend WHERE substr(created_at, 1, 10) = ?`, utcDate).Scan(&total)
+	return total.Int64, err
+}
+
 // MonthlySpendMicroUSD returns total reserved + finalized real USD spend in monthKey.
 func (l *Ledger) MonthlySpendMicroUSD(ctx context.Context, monthKey string) (int64, error) {
 	var total int64
