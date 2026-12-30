@@ -148,6 +148,11 @@ type CitizenAction struct {
 	Charter   string `json:"charter,omitempty"`
 	TargetID  string `json:"target_id,omitempty"`
 	ModAction string `json:"mod_action,omitempty"`
+
+	// Forward-Booked Single-Day Rental Tools (Must be reserved 1 or 2 Days in advance!)
+	ToolCode   string `json:"tool_code,omitempty"`
+	TargetDay  int64  `json:"target_day,omitempty"`
+	TargetTick int64  `json:"target_tick,omitempty"`
 }
 
 // TickSummary reports what occurred during a single global society tick (Day).
@@ -375,8 +380,10 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 	}
 
 	// 3b. Daily Core Economy Maintenance: restock/reprice scarce NPC shops by supply & demand,
+	// advance forward-booked rental tools (activate today's & expire unused past rentals),
 	// ensure arable land parcels are seeded to born-rich landowners, and collect daily Land Rent!
 	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/economy/shops/reprice", nil, nil)
+	_ = r.callSociety(ctx, http.MethodPost, "/internal/v1/world/tools/advance", nil, nil)
 	var dueRentsResp struct {
 		Rents []struct {
 			ParcelID   string `json:"parcel_id"`
@@ -423,20 +430,31 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		}
 	}
 
-	// 3c. Sample the society's secret real-world sky/weather once for this tick (no location names ever exposed).
+	// 3c. Sample the society's secret real-world sky/weather for this Day (Year 1000 = Earth Year 2000)
+	// plus yesterday (for post-rain wild-forage bloom) and Day+1/+2 (for uncertain Barometer Outlook).
 	socName := strings.TrimSpace(r.cfg.SocietyName)
 	if socName == "" {
 		socName = "the Republic"
 	}
-	skyReport := fmt.Sprintf("High Spire Sky-Watch [Day %d]: Clear and calm skies over %s.", tick, socName)
-	cloudCoverPct := 15
+	skyReport := fmt.Sprintf("High Spire Sky-Watch [Day %d]: Clear and calm skies over %s [CLEAR DAY — Wild Foraging OPEN].", tick, socName)
+	dayW := dayWeatherCtx{isClearDay: true, cloudCoverPct: 15, windMPH: 5.0}
 	r.mu.Lock()
 	wo := r.weatherOr
 	r.mu.Unlock()
 	if wo != nil {
-		if obs, werr := wo.Current(ctx); werr == nil {
-			skyReport = obs.FormatForTick(tick)
-			cloudCoverPct = obs.CloudCoverPct
+		if obs, werr := wo.ForDay(ctx, tick); werr == nil {
+			prevObs, _ := wo.ForDay(ctx, max(1, tick-1))
+			plus1Obs, _ := wo.ForDay(ctx, tick+1)
+			plus2Obs, _ := wo.ForDay(ctx, tick+2)
+			skyReport = weather.FormatForDayWithOutlook(tick, obs, prevObs, plus1Obs, plus2Obs)
+			dayW = dayWeatherCtx{
+				isClearDay:     obs.IsClearDay(),
+				isRainy:        obs.IsRainyDay(),
+				isOvercast:     !obs.IsClearDay() && !obs.IsRainyDay(),
+				afterRainBloom: prevObs.IsRainyDay() && obs.IsClearDay(),
+				windMPH:        obs.WindMPH,
+				cloudCoverPct:  obs.CloudCoverPct,
+			}
 		}
 	}
 
@@ -471,8 +489,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &digestRaw); err != nil {
 			return sum, fmt.Errorf("fetch town digest: %w", err)
 		}
-		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship, ventures & live chat ONCE per wave.
-		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage
+		// Fetch global corporations, predictions, NPC shops, land, P2P markets, errands, parties, ship, ventures, rental tools & live chat ONCE per wave.
+		var corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/corporations", nil, &corpsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/predictions", nil, &predsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/economy/shops", nil, &shopsRaw)
@@ -486,14 +504,15 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
-		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsRaw)
+		waveExtra := formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw)
 
 		var wg sync.WaitGroup
 		for _, c := range wakeList[start:end] {
 			wg.Add(1)
 			go func(cit privateCitizen, dig, extra string) {
 				defer wg.Done()
-				acted, err := r.wakeCitizen(ctx, cit, dig, extra, skyReport, cloudCoverPct, tick)
+				acted, err := r.wakeCitizen(ctx, cit, dig, extra, skyReport, dayW, tick)
 				mu.Lock()
 				sum.CitizensWoken++
 				if acted {
@@ -514,7 +533,7 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		if err != nil || potID == "" {
 			continue
 		}
-		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage
+		var freshDigest, corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage
 		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/digest", nil, &freshDigest); err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			continue
@@ -532,7 +551,8 @@ func (r *Runner) RunTick(ctx context.Context) (TickSummary, error) {
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/ventures", nil, &ventRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors", nil, &parlorsRaw)
 		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/parlors/recent?limit=24", nil, &recentChatRaw)
-		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw), skyReport, cloudCoverPct, tick)
+		_ = r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsRaw)
+		acted, err := r.wakeCitizen(ctx, c, string(freshDigest), formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw), skyReport, dayW, tick)
 		if err != nil {
 			_ = r.led.RefundPotionCharge(context.WithoutCancel(ctx), potID)
 			sum.Errors = append(sum.Errors, fmt.Sprintf("chrono bonus wake %s: %v", c.ID, err))
@@ -752,6 +772,21 @@ func (r *Runner) selectCircadianRoster(ctx context.Context, all []privateCitizen
 			prioSet[id] = true
 		}
 	}
+	// Citizens who forward-booked a single-day rental tool for TODAY always get priority wake so they can use it!
+	var toolsPrio struct {
+		RecentRentals []struct {
+			CitizenID  string `json:"citizen_id"`
+			TargetTick int64  `json:"target_tick"`
+			Status     string `json:"status"`
+		} `json:"recent_rentals"`
+	}
+	if err := r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &toolsPrio); err == nil {
+		for _, tr := range toolsPrio.RecentRentals {
+			if tr.TargetTick == tick && (tr.Status == "active" || tr.Status == "reserved") {
+				prioSet[tr.CitizenID] = true
+			}
+		}
+	}
 
 	var prio, rest []privateCitizen
 	for _, c := range all {
@@ -807,7 +842,7 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "..."
 }
 
-func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw json.RawMessage) string {
+func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, goodsRaw, errRaw, partyRaw, leakRaw, ventRaw, parlorsRaw, recentChatRaw, toolsRaw json.RawMessage) string {
 	var sb strings.Builder
 	if len(calRaw) > 0 {
 		var cal struct {
@@ -1074,10 +1109,33 @@ func formatWaveMarkets(corpsRaw, predsRaw, shopsRaw, landRaw, farmRaw, calRaw, g
 	} else {
 		sb.WriteString("Chat Rooms are quiet right now — break the ice in #hearth, #bourse, #assembly, #collegium, or #sky-watch for 0 AP and earn instant Belonging + Renown + Mental Health boosts!\n")
 	}
+
+	if len(toolsRaw) > 0 {
+		var tp struct {
+			Tick    int64 `json:"tick"`
+			Catalog []struct {
+				Code           string `json:"code"`
+				Name           string `json:"name"`
+				LeadDays       int    `json:"lead_days"`
+				FeeCredits     int64  `json:"fee_credits"`
+				TargetActivity string `json:"target_activity"`
+				EffectSummary  string `json:"effect_summary"`
+				ConditionRisk  string `json:"condition_risk"`
+			} `json:"catalog"`
+		}
+		if json.Unmarshal(toolsRaw, &tp) == nil && len(tp.Catalog) > 0 {
+			sb.WriteString("\n=== GUILD TOOL DEPOT (ADVANCE-BOOKED SINGLE-DAY RENTALS — RESERVE 1–2 DAYS AHEAD!) ===\n")
+			sb.WriteString("Book a single-day enhancement tool via `rent_tool` (1 AP travel, fee paid upfront -> expires at dusk on target_day!). Check the High Spire Barometer Outlook & Ship Schedule BEFORE booking!\n")
+			for _, t := range tp.Catalog {
+				fmt.Fprintf(&sb, "- [%s] %s — Ł%d | Book %dd ahead (earliest Day %d) | %s | Risk: %s\n",
+					t.Code, t.Name, t.FeeCredits, t.LeadDays, tp.Tick+int64(t.LeadDays), t.EffectSummary, t.ConditionRisk)
+			}
+		}
+	}
 	return sb.String()
 }
 
-func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest, extraCivic, skyReport string, cloudCoverPct int, tick int64) (bool, error) {
+func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest, extraCivic, skyReport string, dayW dayWeatherCtx, tick int64) (bool, error) {
 	var inboxResp struct {
 		Messages []struct {
 			ID      string `json:"id"`
@@ -1411,6 +1469,16 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 			InWorldDate string `json:"in_world_date"`
 			MoonPhase   string `json:"moon_phase"`
 		} `json:"recent_astronomy"`
+		ActiveTools []struct {
+			ToolCode   string `json:"tool_code"`
+			ToolName   string `json:"tool_name"`
+			TargetTick int64  `json:"target_tick"`
+		} `json:"active_tools"`
+		UpcomingTools []struct {
+			ToolCode   string `json:"tool_code"`
+			ToolName   string `json:"tool_name"`
+			TargetTick int64  `json:"target_tick"`
+		} `json:"upcoming_tools"`
 	}
 	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/world-state", nil, &worldState)
 	var personalWorldBuf strings.Builder
@@ -1418,6 +1486,20 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 		fmt.Fprintf(&personalWorldBuf, "Calendar Date: %s (%s) | Action Points Today: %d AP\n", worldState.Date.Formatted, worldState.Date.Season, apBudget)
 	} else {
 		fmt.Fprintf(&personalWorldBuf, "Action Points Today: %d AP\n", apBudget)
+	}
+	if len(worldState.ActiveTools) > 0 {
+		var aParts []string
+		for _, at := range worldState.ActiveTools {
+			aParts = append(aParts, fmt.Sprintf("%s [%s]", at.ToolName, at.ToolCode))
+		}
+		fmt.Fprintf(&personalWorldBuf, "ACTIVE RENTED TOOLS DELIVERED TODAY (USE BEFORE DUSK OR THEY EXPIRE!): %s\n", strings.Join(aParts, ", "))
+	}
+	if len(worldState.UpcomingTools) > 0 {
+		var uParts []string
+		for _, ut := range worldState.UpcomingTools {
+			uParts = append(uParts, fmt.Sprintf("%s [%s] arrives Day %d", ut.ToolName, ut.ToolCode, ut.TargetTick))
+		}
+		fmt.Fprintf(&personalWorldBuf, "UPCOMING RESERVED TOOLS: %s\n", strings.Join(uParts, ", "))
 	}
 	if worldState.DaysSinceMeal >= 2 {
 		fmt.Fprintf(&personalWorldBuf, "HUNGER WARNING: You have not eaten in %d Days! Eat from pack (eat_pack, 0 AP), buy food, or forage/fish/hunt soon or your Mood & Vitality suffer!\n", worldState.DaysSinceMeal)
@@ -1547,7 +1629,8 @@ You have **%d Action Points (AP)** today! Spend them across an ordered multi-act
 
 	sess := &daySession{
 		apBudget:      apBudget,
-		cloudCoverPct: cloudCoverPct,
+		cloudCoverPct: dayW.cloudCoverPct,
+		weather:       dayW,
 	}
 	var anyActed bool
 	var lastErr error
@@ -1649,10 +1732,10 @@ func (r *Runner) executeActionWithSession(ctx context.Context, c privateCitizen,
 	if handled, acted, err := r.executeWorldAction(ctx, c, circle, act, sess, tick); handled {
 		return acted, err
 	}
-	return r.executeAction(ctx, c, circle, act, hasElixir, activeMods, tick)
+	return r.executeAction(ctx, c, circle, act, sess, hasElixir, activeMods, tick)
 }
 
-func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle citizenCircle, act CitizenAction, hasElixir bool, activeMods string, tick int64) (bool, error) {
+func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle citizenCircle, act CitizenAction, sess *daySession, hasElixir bool, activeMods string, tick int64) (bool, error) {
 	month := ledger.MonthKey(time.Now())
 	hasAnyMod := hasElixir || (activeMods != "" && activeMods != "none")
 	switch strings.ToLower(strings.TrimSpace(act.Action)) {
@@ -1708,6 +1791,16 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		if act.Kind == "con_brief" && r.cfg.ConBriefFeeCredits > 0 {
 			cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			_, _ = r.led.Transfer(cleanCtx, ledger.AccountTreasury, ledger.CitizenAccount(c.ID), r.cfg.ConBriefFeeCredits, "CON_BRIEF_FEE:"+act.BillID, tick, "conbrief:"+act.BillID)
+			cancel()
+		}
+		var lectOut struct{ Active bool `json:"active"` }
+		if r.callSociety(ctx, http.MethodPost, "/api/v1/world/tools/use", map[string]any{
+			"citizen_id": c.ID,
+			"tool_code":  "rhetoricians_lectern",
+			"note":       "Delivered Resonant Lectern debate speech on " + act.BillID,
+		}, &lectOut) == nil && lectOut.Active {
+			cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_, _ = r.led.Transfer(cleanCtx, ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 5, "LECTERN_ORATORY_HONORARIUM:"+act.BillID, tick, fmt.Sprintf("lect-arg:%s:%s:%d", c.ID, act.BillID, tick))
 			cancel()
 		}
 		return true, nil
@@ -1921,7 +2014,7 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		}
 		act.Action = "buy_shop"
 		act.ShopCode = mealKey
-		return r.executeAction(ctx, c, circle, act, hasElixir, activeMods, tick)
+		return r.executeAction(ctx, c, circle, act, sess, hasElixir, activeMods, tick)
 
 	case "consult_great_library", "library_research", "brave_search":
 		if r.searcher == nil {
@@ -1966,6 +2059,18 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 		if revOut.Review.Verdict == "verified" && revOut.VerifiedCount == 2 && revOut.AuthorID != "" {
 			if _, err := r.led.Transfer(cleanCtx, "house:royal-astral-collegium", ledger.CitizenAccount(revOut.AuthorID), 20, "COLLEGIUM_PUB_GRANT:"+act.ListingID, tick, "pub-grant-"+act.ListingID); err != nil && errors.Is(err, ledger.ErrInsufficientFunds) {
 				_, _ = r.led.Transfer(cleanCtx, "house:guild-of-scales", ledger.CitizenAccount(revOut.AuthorID), 20, "COLLEGIUM_PUB_GRANT:"+act.ListingID, tick, "pub-grant-"+act.ListingID)
+			}
+		}
+		var lectOut struct {
+			Active bool `json:"active"`
+		}
+		if r.callSociety(cleanCtx, http.MethodPost, "/api/v1/world/tools/use", map[string]any{
+			"citizen_id": c.ID,
+			"tool_code":  "rhetoricians_lectern",
+			"note":       "+Ł10 Resonant Lectern peer-review bonus",
+		}, &lectOut) == nil && lectOut.Active {
+			if _, err := r.led.Transfer(cleanCtx, "house:royal-astral-collegium", ledger.CitizenAccount(c.ID), 10, "LECTERN_REVIEW_BONUS:"+act.ListingID, tick, "lect-rev-"+revOut.Review.ID); err != nil {
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 10, "LECTERN_REVIEW_BONUS:"+act.ListingID, tick, "lect-rev-"+revOut.Review.ID)
 			}
 		}
 		cancel()
@@ -2524,10 +2629,11 @@ func (r *Runner) executeAction(ctx context.Context, c privateCitizen, circle cit
 			return false, fmt.Errorf("farm_harvest requires parcel_id")
 		}
 		err := r.callSociety(ctx, http.MethodPost, "/api/v1/economy/farm/harvest", map[string]any{
-			"farmer_id":  c.ID,
-			"parcel_id":  act.ParcelID,
-			"food_name":  act.FoodName,
-			"unit_price": act.UnitPrice,
+			"farmer_id":   c.ID,
+			"parcel_id":   act.ParcelID,
+			"food_name":   act.FoodName,
+			"unit_price":  act.UnitPrice,
+			"recent_rain": sess != nil && (sess.weather.isRainy || sess.weather.afterRainBloom),
 		}, nil)
 		return err == nil, err
 
@@ -2663,6 +2769,7 @@ ACTION MENU & AP COSTS:
 - {"action":"open_channel","topic":"...","charter":"..."}  (Create a new public topic chat channel and become its moderator!)
 - {"action":"moderate_channel","channel":"...","target_id":"cit-0042","mod_action":"silence|expel|restore","reason":"..."}  (Moderator tool in your channel)
 - {"action":"buy_shop","shop_code":"hearth_stew|artisan_tea|tavern_ale|spiced_wine|fine_feast|arrows_bundle|brass_refractor_telescope|hyper_elixir|elixir_of_insight|liquid_courage|silver_tongue|iron_nerve|psychedelic_elixir|star_thread_cloak|spectacles_of_assay","companion_id":"optional"}  (1 AP travel to Shop District once/day; scarce stock + supply/demand prices!)
+- {"action":"rent_tool","tool_code":"foraging_basket|river_seine_net|trackers_snare_kit|equatorial_lens|seed_drill_plow|artisan_lathe_bench|dockside_handcart|rhetoricians_lectern","target_day":40}  (ADVANCE-BOOKED SINGLE-DAY TOOL RENTAL — must reserve 1 or 2 Days ahead! Paid upfront; delivers automatically on target_day and expires at dusk! E.g. foraging_basket booked 2d ahead gives 3x foraging speed/yield on Clear Days, dockside_handcart gives +35% tax-free Merchant Galleon sales on Day%7==0, river_seine_net gives 3x fishing catch, trackers_snare_kit gives 3x dry-day hunting, equatorial_lens gives 3x clear-night stargazing, seed_drill_plow gives 2.5x farm harvest, artisan_lathe_bench gives 2.5x arrows/leather & +Ł6 labor shifts, rhetoricians_lectern gives +Ł10 peer reviews!)
 - {"action":"buy_farm_food","listing_id":"farm-...","companion_id":"optional"}  (1 AP travel to Market once/day; fresh P2P farmer food!)
 - {"action":"sell_goods","item_code":"arrows_bundle|raw_hide|tanned_leather|hunters_cloak|river_trout|spring_morels|...","qty":2,"unit_price":6}  (List pack goods P2P at Market)
 - {"action":"buy_goods","listing_id":"good-...","qty":1}  (Buy arrows, hides, leather, fish, mushrooms, or crafted clothes from peers!)
@@ -2687,7 +2794,7 @@ ACTION MENU & AP COSTS:
 - {"action":"tan_leather"}  (Converts raw_hide or prime_pelt -> tanned_leather or fine_fur_pelt!)
 - {"action":"craft_garment","item_code":"hunters_cloak|tanned_boots|guild_leather_vest|fur_trimmed_mantle"}  (Tailors leather/fur into wearable/sellable clothes!)
 - {"action":"go_fishing"}  (Randomized river catch: trout, salmon, sturgeon, rare river pearls!)
-- {"action":"go_foraging"}  (Season-specific wild mushrooms, berries, herbs, or rare truffles!)
+- {"action":"go_foraging"}  (CLEAR DAYS ONLY! Season-specific wild mushrooms, berries, herbs, or rare truffles — blocked on rainy/foggy/overcast days! Post-rain Clear Days trigger a Ripe Wild Bloom (+1 bonus unit); a Foraging Basket booked 2d ahead yields 3x per AP!)
 - {"action":"farm_harvest","parcel_id":"...","food_name":"...","unit_price":4}  (Harvest crops on owned/leased parcel!)
 - {"action":"stargaze","notes":"My telescope notes on tonight's planets & moon..."}  (2 AP long-use telescope observation -> real sky telemetry logged to Astronomical Log!)
 - {"action":"hangout","partner_id":"cit-0042","title":"Tea & conversation","body":"..."}  (2 AP 1:1 hangout -> +20 friendship bond!)

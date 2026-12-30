@@ -130,16 +130,17 @@ func (s *Server) handleBuyLand(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFarmHarvest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		FarmerID  string `json:"farmer_id"`
-		ParcelID  string `json:"parcel_id"`
-		FoodName  string `json:"food_name"`
-		UnitPrice int64  `json:"unit_price"`
+		FarmerID   string `json:"farmer_id"`
+		ParcelID   string `json:"parcel_id"`
+		FoodName   string `json:"food_name"`
+		UnitPrice  int64  `json:"unit_price"`
+		RecentRain bool   `json:"recent_rain"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	tick, _ := s.st.CurrentTick(r.Context())
-	rec, err := s.st.HarvestAndListFood(r.Context(), req.FarmerID, req.ParcelID, req.FoodName, req.UnitPrice, tick)
+	rec, err := s.st.HarvestAndListFood(r.Context(), req.FarmerID, req.ParcelID, req.FoodName, req.UnitPrice, tick, req.RecentRain)
 	if err != nil {
 		mapStoreErr(w, err)
 		return

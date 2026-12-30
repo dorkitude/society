@@ -465,6 +465,9 @@ CREATE INDEX IF NOT EXISTS idx_scroll_reviews_listing ON scroll_reviews(listing_
 	if err := s.initWorldSystemsSchema(ctx); err != nil {
 		return err
 	}
+	if err := s.initToolRentalsSchema(ctx); err != nil {
+		return err
+	}
 	if err := s.initParlorSchema(ctx); err != nil {
 		return err
 	}

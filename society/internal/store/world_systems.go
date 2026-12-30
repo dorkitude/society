@@ -441,12 +441,16 @@ func (s *Store) citizenProfession(ctx context.Context, citizenID string) string 
 	return prof
 }
 
-// CraftArrows (2 AP): Fletcher produces 3-5 bundles of arrows (+2 for fletcher_wright).
+// CraftArrows (2 AP): Fletcher produces 3-5 bundles of arrows (+2 for fletcher_wright; 2.5x with Clockwork Lathe!).
 func (s *Store) CraftArrows(ctx context.Context, citizenID string, tick int64) (CraftDrop, error) {
 	rng := worldRNG(citizenID, tick, "arrows")
 	qty := 3 + rng.IntN(3)
 	if s.citizenProfession(ctx, citizenID) == "fletcher_wright" {
 		qty += 2
+	}
+	if rent, ok := s.ActiveToolRental(ctx, citizenID, "artisan_lathe_bench", tick); ok {
+		qty = (qty*5 + 1) / 2 // 2.5x output!
+		_ = s.RecordToolRentalUse(ctx, rent.ID, fmt.Sprintf("2.5x arrows crafted (%d bundles)", qty))
 	}
 	drop := CraftDrop{ItemCode: "arrows_bundle", ItemName: "Quiver of Hunting Arrows", Kind: "supply", Qty: qty, BaseValue: 5}
 	if err := s.AddPackItem(ctx, citizenID, drop.ItemCode, drop.ItemName, drop.Kind, drop.Qty, 0, drop.BaseValue, tick); err != nil {
@@ -456,7 +460,8 @@ func (s *Store) CraftArrows(ctx context.Context, citizenID string, tick int64) (
 }
 
 // GoHunting (2 AP): Consumes 1 arrows_bundle and rolls randomized seasonal hunting loot table!
-func (s *Store) GoHunting(ctx context.Context, citizenID string, tick int64) ([]CraftDrop, error) {
+// With an active Master Tracker's Snare Kit on a DRY day, yields 3x game!
+func (s *Store) GoHunting(ctx context.Context, citizenID string, tick int64, isRainy bool) ([]CraftDrop, error) {
 	if _, err := s.ConsumePackItem(ctx, citizenID, "arrows_bundle", 1, tick); err != nil {
 		return nil, fmt.Errorf("%w: hunting requires 1 arrows_bundle (buy from a fletcher or NPC shop!)", ErrInvalidInput)
 	}
@@ -466,27 +471,37 @@ func (s *Store) GoHunting(ctx context.Context, citizenID string, tick int64) ([]
 	if isHunter {
 		roll += 15
 	}
+	mult := 1
+	if rent, ok := s.ActiveToolRental(ctx, citizenID, "trackers_snare_kit", tick); ok {
+		if !isRainy {
+			mult = 3
+			roll += 12
+			_ = s.RecordToolRentalUse(ctx, rent.ID, "3x hunting yield on dry tracks")
+		} else {
+			_ = s.RecordToolRentalUse(ctx, rent.ID, "Rain washed out tracks — snare kit bonus lost!")
+		}
+	}
 	var drops []CraftDrop
 	switch {
 	case roll >= 96:
 		drops = append(drops,
-			CraftDrop{"wild_venison", "Cured Forest Venison", "food", 3, 6},
-			CraftDrop{"white_stag_pelt", "Rare White Stag Pelt", "luxury", 1, 32},
+			CraftDrop{"wild_venison", "Cured Forest Venison", "food", 3 * mult, 6},
+			CraftDrop{"white_stag_pelt", "Rare White Stag Pelt", "luxury", 1 * mult, 32},
 		)
 	case roll >= 70:
 		drops = append(drops,
-			CraftDrop{"forest_boar_meat", "Smoked Wild Boar Cut", "food", 2, 7},
-			CraftDrop{"raw_carcass", "Fresh Wild Game Carcass", "resource", 2, 5},
+			CraftDrop{"forest_boar_meat", "Smoked Wild Boar Cut", "food", 2 * mult, 7},
+			CraftDrop{"raw_carcass", "Fresh Wild Game Carcass", "resource", 2 * mult, 5},
 		)
 	case roll >= 35:
 		drops = append(drops,
-			CraftDrop{"wild_venison", "Cured Forest Venison", "food", 2, 6},
-			CraftDrop{"raw_carcass", "Fresh Wild Game Carcass", "resource", 1, 5},
+			CraftDrop{"wild_venison", "Cured Forest Venison", "food", 2 * mult, 6},
+			CraftDrop{"raw_carcass", "Fresh Wild Game Carcass", "resource", 1 * mult, 5},
 		)
 	default:
 		drops = append(drops,
-			CraftDrop{"wild_pheasant", "Plucked Woodland Pheasant", "food", 2, 5},
-			CraftDrop{"raw_hide", "Salted Raw Hide", "resource", 1, 6},
+			CraftDrop{"wild_pheasant", "Plucked Woodland Pheasant", "food", 2 * mult, 5},
+			CraftDrop{"raw_hide", "Salted Raw Hide", "resource", 1 * mult, 6},
 		)
 	}
 	for _, d := range drops {
@@ -501,17 +516,22 @@ func (s *Store) GoHunting(ctx context.Context, citizenID string, tick int64) ([]
 	return drops, nil
 }
 
-// SkinGame (1 AP): Skins 1 raw_carcass into raw_hide (and rare prime_pelt!).
+// SkinGame (1 AP): Skins 1 raw_carcass into raw_hide (and rare prime_pelt!). 2x hides with Tracker's Snare Kit!
 func (s *Store) SkinGame(ctx context.Context, citizenID string, tick int64) ([]CraftDrop, error) {
 	if _, err := s.ConsumePackItem(ctx, citizenID, "raw_carcass", 1, tick); err != nil {
 		return nil, fmt.Errorf("%w: skinning requires 1 raw_carcass from hunting", ErrInvalidInput)
 	}
 	rng := worldRNG(citizenID, tick, "skin")
+	mult := 1
+	if rent, ok := s.ActiveToolRental(ctx, citizenID, "trackers_snare_kit", tick); ok {
+		mult = 2
+		_ = s.RecordToolRentalUse(ctx, rent.ID, "2x hides & pelts skinned")
+	}
 	var drops []CraftDrop
 	if rng.IntN(100) >= 65 || s.citizenProfession(ctx, citizenID) == "hunter_trapper" {
-		drops = append(drops, CraftDrop{"prime_pelt", "Prime Wilderness Pelt", "resource", 1, 13})
+		drops = append(drops, CraftDrop{"prime_pelt", "Prime Wilderness Pelt", "resource", 1 * mult, 13})
 	}
-	drops = append(drops, CraftDrop{"raw_hide", "Salted Raw Hide", "resource", 2, 6})
+	drops = append(drops, CraftDrop{"raw_hide", "Salted Raw Hide", "resource", 2 * mult, 6})
 	for _, d := range drops {
 		if err := s.AddPackItem(ctx, citizenID, d.ItemCode, d.ItemName, d.Kind, d.Qty, 0, d.BaseValue, tick); err != nil {
 			return nil, err
@@ -520,13 +540,18 @@ func (s *Store) SkinGame(ctx context.Context, citizenID string, tick int64) ([]C
 	return drops, nil
 }
 
-// TanLeather (2 AP): Converts 1 raw_hide or prime_pelt into tanned_leather or fine_fur_pelt!
+// TanLeather (2 AP): Converts 1 raw_hide or prime_pelt into tanned_leather or fine_fur_pelt! 2.5x with Clockwork Lathe!
 func (s *Store) TanLeather(ctx context.Context, citizenID string, tick int64) (CraftDrop, error) {
 	isTanner := s.citizenProfession(ctx, citizenID) == "leather_tanner"
+	rent, hasLathe := s.ActiveToolRental(ctx, citizenID, "artisan_lathe_bench", tick)
 	if _, err := s.ConsumePackItem(ctx, citizenID, "prime_pelt", 1, tick); err == nil {
 		qty := 1
 		if isTanner {
 			qty = 2
+		}
+		if hasLathe {
+			qty = (qty*5 + 1) / 2
+			_ = s.RecordToolRentalUse(ctx, rent.ID, fmt.Sprintf("2.5x dressed fur (%d)", qty))
 		}
 		drop := CraftDrop{"fine_fur_pelt", "Dressed Winter Fur Pelt", "resource", qty, 20}
 		return drop, s.AddPackItem(ctx, citizenID, drop.ItemCode, drop.ItemName, drop.Kind, drop.Qty, 0, drop.BaseValue, tick)
@@ -537,6 +562,10 @@ func (s *Store) TanLeather(ctx context.Context, citizenID string, tick int64) (C
 	qty := 2
 	if isTanner {
 		qty = 3
+	}
+	if hasLathe {
+		qty = (qty*5 + 1) / 2
+		_ = s.RecordToolRentalUse(ctx, rent.ID, fmt.Sprintf("2.5x tanned leather (%d)", qty))
 	}
 	drop := CraftDrop{"tanned_leather", "Fine Tanned Leather Roll", "resource", qty, 12}
 	return drop, s.AddPackItem(ctx, citizenID, drop.ItemCode, drop.ItemName, drop.Kind, drop.Qty, 0, drop.BaseValue, tick)
@@ -568,34 +597,51 @@ func (s *Store) CraftGarment(ctx context.Context, citizenID, targetCode string, 
 }
 
 // GoFishing (2 AP): Randomized river fishing loot table (trout, salmon, sturgeon, rare river pearls!).
-func (s *Store) GoFishing(ctx context.Context, citizenID string, tick int64) ([]CraftDrop, error) {
+// With an active Weighted River Seine Net: 3x catch (+1 rare roll on rainy/overcast runoff days; -1 in >=14 mph chop).
+func (s *Store) GoFishing(ctx context.Context, citizenID string, tick int64, isRainyOrOvercast bool, windMPH float64) ([]CraftDrop, error) {
 	rng := worldRNG(citizenID, tick, "fish")
 	isFisher := s.citizenProfession(ctx, citizenID) == "river_fisher"
 	roll := rng.IntN(100)
 	if isFisher {
 		roll += 16
 	}
+	mult := 1
+	windPenalty := 0
+	if rent, ok := s.ActiveToolRental(ctx, citizenID, "river_seine_net", tick); ok {
+		mult = 3
+		if isRainyOrOvercast {
+			roll += 14
+		}
+		if windMPH >= 14.0 {
+			windPenalty = 1
+			_ = s.RecordToolRentalUse(ctx, rent.ID, "3x seine net catch (high-wind chop -1)")
+		} else if isRainyOrOvercast {
+			_ = s.RecordToolRentalUse(ctx, rent.ID, "3x seine net catch + overcast/rain runoff rare bonus!")
+		} else {
+			_ = s.RecordToolRentalUse(ctx, rent.ID, "3x seine net catch")
+		}
+	}
 	var drops []CraftDrop
 	switch {
 	case roll >= 93:
 		drops = append(drops,
-			CraftDrop{"golden_sturgeon", "Prized Golden Sturgeon", "food", 1, 18},
-			CraftDrop{"river_pearl", "Iridescent River Pearl", "luxury", 1, 36},
+			CraftDrop{"golden_sturgeon", "Prized Golden Sturgeon", "food", max(1, 1*mult-windPenalty), 18},
+			CraftDrop{"river_pearl", "Iridescent River Pearl", "luxury", 1 * mult, 36},
 		)
 	case roll >= 65:
 		qty := 2
 		if isFisher {
 			qty = 3
 		}
-		drops = append(drops, CraftDrop{"silver_salmon", "Salted Silver Salmon", "food", qty, 8})
+		drops = append(drops, CraftDrop{"silver_salmon", "Salted Silver Salmon", "food", max(1, qty*mult-windPenalty), 8})
 	case roll >= 30:
 		qty := 2
 		if isFisher {
 			qty = 3
 		}
-		drops = append(drops, CraftDrop{"river_trout", "Smoked River Trout", "food", qty, 5})
+		drops = append(drops, CraftDrop{"river_trout", "Smoked River Trout", "food", max(1, qty*mult-windPenalty), 5})
 	default:
-		drops = append(drops, CraftDrop{"smoked_eel", "Spiced Smoked Eel", "food", 2, 6})
+		drops = append(drops, CraftDrop{"smoked_eel", "Spiced Smoked Eel", "food", max(1, 2*mult-windPenalty), 6})
 	}
 	for _, d := range drops {
 		mood := 0
@@ -610,14 +656,24 @@ func (s *Store) GoFishing(ctx context.Context, citizenID string, tick int64) ([]
 }
 
 // GoForaging (2 AP): Season-aware wild foraging (Spring morels, Summer berries, Autumn chanterelles/truffles, Winter roots/mushrooms!).
-func (s *Store) GoForaging(ctx context.Context, citizenID string, tick int64) (CraftDrop, string, error) {
+// HARD WORLD RULE: Foraging ONLY works on CLEAR days! Rain, fog, or heavy overcast blocks foraging.
+// Booking a Wicker Foraging Basket 2 days ahead gives 3x foraging speed/yield per AP on Clear days!
+func (s *Store) GoForaging(ctx context.Context, citizenID string, tick int64, isClearDay, afterRainBloom bool) (CraftDrop, string, error) {
 	wd := calendar.DateForDay(tick)
+	if !isClearDay {
+		if rent, ok := s.ActiveToolRental(ctx, citizenID, "foraging_basket", tick); ok {
+			_, _ = s.writer.ExecContext(ctx, `UPDATE tool_rentals SET outcome_note = 'Blocked by weather — foraging requires a Clear Day!' WHERE id = ?`, rent.ID)
+		}
+		return CraftDrop{}, wd.Season, fmt.Errorf("%w: wild foraging is CLOSED today — you can only forage on Clear days (today's skies are rainy/foggy/overcast)", ErrInvalidInput)
+	}
 	cat := calendar.SeasonalForageCatalog(wd.Season)
 	rng := worldRNG(citizenID, tick, "forage")
 	isForager := s.citizenProfession(ctx, citizenID) == "wild_forager"
+	rent, hasBasket := s.ActiveToolRental(ctx, citizenID, "foraging_basket", tick)
+
 	idx := rng.IntN(len(cat))
-	// Rare autumn truffle only on high roll unless wild_forager
-	if cat[idx].Code == "black_truffles" && !isForager && rng.IntN(100) < 60 {
+	// Rare autumn truffle only on high roll unless wild_forager or using a Foraging Basket
+	if cat[idx].Code == "black_truffles" && !isForager && !hasBasket && rng.IntN(100) < 60 {
 		idx = 0
 	}
 	pick := cat[idx]
@@ -625,11 +681,22 @@ func (s *Store) GoForaging(ctx context.Context, citizenID string, tick int64) (C
 	if isForager {
 		qty += 2
 	}
+	if afterRainBloom {
+		qty++ // Ripe post-rain wild bloom!
+	}
 	if pick.Code == "black_truffles" {
 		qty = 1
-		if isForager {
+		if isForager || afterRainBloom {
 			qty = 2
 		}
+	}
+	if hasBasket {
+		qty *= 3 // 3x foraging speed/yield per AP!
+		note := fmt.Sprintf("3x Clear-Day forage haul (%dx %s)", qty, pick.Name)
+		if afterRainBloom {
+			note = fmt.Sprintf("3x Clear-Day RIPE BLOOM haul (%dx %s!)", qty, pick.Name)
+		}
+		_ = s.RecordToolRentalUse(ctx, rent.ID, note)
 	}
 	drop := CraftDrop{ItemCode: pick.Code, ItemName: pick.Name, Kind: "food", Qty: qty, BaseValue: pick.BaseValue}
 	if err := s.AddPackItem(ctx, citizenID, drop.ItemCode, drop.ItemName, drop.Kind, drop.Qty, pick.MoodDelta, drop.BaseValue, tick); err != nil {
@@ -915,11 +982,21 @@ func (s *Store) ListRecentParties(ctx context.Context, minTick int64) ([]SocialE
 // --- Astronomical Observation Logs ---
 
 func (s *Store) RecordAstronomyLog(ctx context.Context, citizenID string, tick int64, lat, lon float64, cloudPct int, observerNotes string) (AstronomyLog, error) {
-	// Check if citizen owns a brass_refractor_telescope (or is an astral_astronomer with Collegium observatory access!)
+	// Check if citizen owns a brass_refractor_telescope, is an astral_astronomer, or rented a Brass Equatorial Star-Lens!
 	var hasScope int
 	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM citizen_items WHERE citizen_id = ? AND item_code = 'brass_refractor_telescope'`, citizenID).Scan(&hasScope)
-	usedScope := hasScope > 0 || s.citizenProfession(ctx, citizenID) == "astral_astronomer"
+	rent, hasLens := s.ActiveToolRental(ctx, citizenID, "equatorial_lens", tick)
+	usedScope := hasScope > 0 || hasLens || s.citizenProfession(ctx, citizenID) == "astral_astronomer"
 	rep := astronomy.Observe(tick, lat, lon, cloudPct, usedScope)
+	if hasLens {
+		if cloudPct <= 50 {
+			rep.SummaryProse = "[BRASS EQUATORIAL STAR-LENS — 3x DEEP-SKY EPHEMERIS] " + rep.SummaryProse + " Deep-sky precision unlocked: binary star separations, faint nebula parallax, and precision planetary transit timings recorded for scholarly publication."
+			_ = s.RecordToolRentalUse(ctx, rent.ID, fmt.Sprintf("3x Deep-Sky Ephemeris logged (cloud %d%%)", cloudPct))
+		} else {
+			rep.SummaryProse = "[EQUATORIAL STAR-LENS CLOUDED OUT — >50% CLOUD DECK] " + rep.SummaryProse
+			_ = s.RecordToolRentalUse(ctx, rent.ID, fmt.Sprintf("Clouded out (%d%% clouds) — deep-sky bonus lost!", cloudPct))
+		}
+	}
 	repBytes, _ := json.Marshal(rep)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	rec := AstronomyLog{

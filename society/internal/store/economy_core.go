@@ -489,7 +489,8 @@ func (s *Store) MarkLandRentSettled(ctx context.Context, parcelID string, tick i
 
 // HarvestAndListFood lets a landowner or tenant grow fresh food on their parcel and list it P2P!
 // Farmers (profession == yeoman_farmer) harvest +50% more units!
-func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, foodName string, unitPrice int64, tick int64) (FarmFoodListing, error) {
+// Booking an Iron-Shod Seed Drill & Harrow 2 Days ahead gives 2.5x crop units (+20% extra if soil had recent rain)!
+func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, foodName string, unitPrice int64, tick int64, recentRain ...bool) (FarmFoodListing, error) {
 	lp, err := s.GetLandParcel(ctx, parcelID)
 	if err != nil {
 		return FarmFoodListing{}, err
@@ -516,6 +517,18 @@ func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, food
 	baseUnits := 4.0 * lp.Fertility
 	if prof == "yeoman_farmer" {
 		baseUnits *= 1.5
+	}
+	if rent, ok := s.ActiveToolRental(ctx, farmerID, "seed_drill_plow", tick); ok {
+		baseUnits *= 2.5
+		rainBonus := len(recentRain) > 0 && recentRain[0]
+		if rainBonus {
+			baseUnits *= 1.2
+		}
+		note := fmt.Sprintf("2.5x Seed Drill harvest on %s (%d units)", lp.Name, int(math.Round(baseUnits)))
+		if rainBonus {
+			note = fmt.Sprintf("2.5x Seed Drill + rain-soaked soil harvest on %s (%d units!)", lp.Name, int(math.Round(baseUnits)))
+		}
+		_ = s.RecordToolRentalUse(ctx, rent.ID, note)
 	}
 	units := int(math.Max(2, math.Round(baseUnits)))
 	now := time.Now().UTC().Format(time.RFC3339Nano)

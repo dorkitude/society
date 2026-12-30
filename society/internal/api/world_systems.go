@@ -19,9 +19,13 @@ func (s *Server) registerWorldSystemsRoutes() {
 	s.mux.HandleFunc("GET /api/v1/world/leaks", s.handleListLeakedMissives)
 	s.mux.HandleFunc("GET /api/v1/world/ventures", s.handleListVentures)
 	s.mux.HandleFunc("GET /api/v1/world/ship", s.handleShipManifest)
+	s.mux.HandleFunc("GET /api/v1/world/tools", s.handleListRentalTools)
 	s.mux.HandleFunc("GET /api/v1/citizens/{id}/world-state", s.handleCitizenWorldState)
 
 	// Genesis-authenticated mutations
+	s.mux.HandleFunc("POST /api/v1/world/tools/rent", s.requireGenesis(s.handleBookToolRental))
+	s.mux.HandleFunc("POST /api/v1/world/tools/use", s.requireGenesis(s.handleRecordToolRentalUse))
+	s.mux.HandleFunc("POST /internal/v1/world/tools/advance", s.requireGenesis(s.handleAdvanceToolRentals))
 	s.mux.HandleFunc("POST /api/v1/world/pack/add", s.requireGenesis(s.handleAddPackItem))
 	s.mux.HandleFunc("POST /api/v1/world/pack/eat", s.requireGenesis(s.handleEatFromPack))
 	s.mux.HandleFunc("POST /api/v1/world/craft/arrows", s.requireGenesis(s.handleCraftArrows))
@@ -93,6 +97,15 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	astro, _ := s.st.ListAstronomyLogs(r.Context(), cid, 3)
+	rentals, _ := s.st.ListCitizenToolRentals(r.Context(), cid, tick)
+	var activeTools, upcomingTools []store.ToolRental
+	for _, tr := range rentals {
+		if tr.TargetTick == tick && (tr.Status == "active" || tr.Status == "reserved") {
+			activeTools = append(activeTools, tr)
+		} else if tr.TargetTick > tick && tr.Status == "reserved" {
+			upcomingTools = append(upcomingTools, tr)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tick":             tick,
 		"date":             calendar.DateForDay(tick),
@@ -101,7 +114,66 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 		"owned_parcels":    owned,
 		"leased_parcels":   leased,
 		"recent_astronomy": astro,
+		"active_tools":     activeTools,
+		"upcoming_tools":   upcomingTools,
 	})
+}
+
+func (s *Server) handleListRentalTools(w http.ResponseWriter, r *http.Request) {
+	tick, _ := s.st.CurrentTick(r.Context())
+	recent, _ := s.st.ListRecentToolRentals(r.Context(), 40)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tick":           tick,
+		"catalog":        store.RentalToolCatalog,
+		"recent_rentals": recent,
+	})
+}
+
+func (s *Server) handleBookToolRental(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CitizenID  string `json:"citizen_id"`
+		ToolCode   string `json:"tool_code"`
+		TargetTick int64  `json:"target_tick"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	tick, _ := s.st.CurrentTick(r.Context())
+	rec, err := s.st.BookToolRental(r.Context(), req.CitizenID, req.ToolCode, tick, req.TargetTick)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (s *Server) handleRecordToolRentalUse(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CitizenID string `json:"citizen_id"`
+		ToolCode  string `json:"tool_code"`
+		Note      string `json:"note"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	tick, _ := s.st.CurrentTick(r.Context())
+	rent, ok := s.st.ActiveToolRental(r.Context(), req.CitizenID, req.ToolCode, tick)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	_ = s.st.RecordToolRentalUse(r.Context(), rent.ID, req.Note)
+	writeJSON(w, http.StatusOK, map[string]any{"active": true, "rental": rent})
+}
+
+func (s *Server) handleAdvanceToolRentals(w http.ResponseWriter, r *http.Request) {
+	tick, _ := s.st.CurrentTick(r.Context())
+	act, exp, err := s.st.AdvanceToolRentalsForDay(r.Context(), tick)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tick": tick, "activated": act, "expired": exp})
 }
 
 func (s *Server) handleListGoodsMarket(w http.ResponseWriter, r *http.Request) {
@@ -218,12 +290,15 @@ func (s *Server) handleCraftArrows(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGoHunting(w http.ResponseWriter, r *http.Request) {
-	var req struct{ CitizenID string `json:"citizen_id"` }
+	var req struct {
+		CitizenID string `json:"citizen_id"`
+		IsRainy   bool   `json:"is_rainy"`
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	tick, _ := s.st.CurrentTick(r.Context())
-	drops, err := s.st.GoHunting(r.Context(), req.CitizenID, tick)
+	drops, err := s.st.GoHunting(r.Context(), req.CitizenID, tick, req.IsRainy)
 	if err != nil {
 		mapStoreErr(w, err)
 		return
@@ -277,12 +352,16 @@ func (s *Server) handleCraftGarment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGoFishing(w http.ResponseWriter, r *http.Request) {
-	var req struct{ CitizenID string `json:"citizen_id"` }
+	var req struct {
+		CitizenID         string  `json:"citizen_id"`
+		IsRainyOrOvercast bool    `json:"is_rainy_or_overcast"`
+		WindMPH           float64 `json:"wind_mph"`
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	tick, _ := s.st.CurrentTick(r.Context())
-	drops, err := s.st.GoFishing(r.Context(), req.CitizenID, tick)
+	drops, err := s.st.GoFishing(r.Context(), req.CitizenID, tick, req.IsRainyOrOvercast, req.WindMPH)
 	if err != nil {
 		mapStoreErr(w, err)
 		return
@@ -291,12 +370,20 @@ func (s *Server) handleGoFishing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGoForaging(w http.ResponseWriter, r *http.Request) {
-	var req struct{ CitizenID string `json:"citizen_id"` }
+	var req struct {
+		CitizenID      string `json:"citizen_id"`
+		IsClearDay     *bool  `json:"is_clear_day"`
+		AfterRainBloom bool   `json:"after_rain_bloom"`
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	isClear := true
+	if req.IsClearDay != nil {
+		isClear = *req.IsClearDay
+	}
 	tick, _ := s.st.CurrentTick(r.Context())
-	drop, season, err := s.st.GoForaging(r.Context(), req.CitizenID, tick)
+	drop, season, err := s.st.GoForaging(r.Context(), req.CitizenID, tick, isClear, req.AfterRainBloom)
 	if err != nil {
 		mapStoreErr(w, err)
 		return
@@ -374,6 +461,13 @@ func (s *Server) handleSellToShip(w http.ResponseWriter, r *http.Request) {
 	if gross >= 10 && tax < 1 {
 		tax = 1
 	}
+	drayBonus := false
+	if rent, ok := s.st.ActiveToolRental(r.Context(), req.CitizenID, "dockside_handcart", tick); ok {
+		gross = (gross*135 + 50) / 100 // +35% Merchant Galleon export prices!
+		tax = 0                        // 0% Civic Export Tax!
+		drayBonus = true
+		_ = s.st.RecordToolRentalUse(r.Context(), rent.ID, fmt.Sprintf("+35%% tax-free ship sale (%dx %s -> Ł%d)", qty, code, gross))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"item_code":  code,
 		"item_name":  spec.Name,
@@ -381,6 +475,7 @@ func (s *Server) handleSellToShip(w http.ResponseWriter, r *http.Request) {
 		"gross":      gross,
 		"tax":        tax,
 		"net_payout": gross - tax,
+		"dray_bonus": drayBonus,
 	})
 }
 

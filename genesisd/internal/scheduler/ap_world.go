@@ -12,6 +12,17 @@ import (
 	"github.com/self-governing-society/genesisd/internal/ledger"
 )
 
+// dayWeatherCtx carries today's physical sky state (derived from the society's secret real-world
+// location) into weather-gated world actions (Clear-day foraging, dry hunting, rainy fishing, etc.).
+type dayWeatherCtx struct {
+	isClearDay     bool
+	isRainy        bool
+	isOvercast     bool
+	afterRainBloom bool
+	windMPH        float64
+	cloudCoverPct  int
+}
+
 // daySession tracks per-Day travel-once AP waivers and per-Day limits for one citizen.
 type daySession struct {
 	apBudget          int
@@ -23,6 +34,7 @@ type daySession struct {
 	wroteDiaryToday   bool
 	chatSentToday     int
 	cloudCoverPct     int
+	weather           dayWeatherCtx
 }
 
 // parseDayPlan accepts either a multi-action 8-AP Day Plan (`{"actions":[...]}`)
@@ -61,7 +73,7 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 		return 0, func() { sess.chatSentToday++ }
 
 	// Travel-once venues (1 AP travel, 0 AP per transaction!)
-	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion":
+	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion", "rent_tool", "book_tool":
 		if sess.visitedNPCShop {
 			return 0, nil
 		}
@@ -187,14 +199,88 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		}, nil)
 		return true, err == nil, err
 
+	case "rent_tool", "book_tool":
+		toolCode := strings.ToLower(strings.TrimSpace(act.ToolCode))
+		if toolCode == "" {
+			toolCode = strings.ToLower(strings.TrimSpace(act.ItemCode))
+		}
+		if toolCode == "" {
+			return true, false, fmt.Errorf("rent_tool requires tool_code")
+		}
+		targetDay := act.TargetDay
+		if targetDay <= 0 {
+			targetDay = act.TargetTick
+		}
+		var catResp struct {
+			Catalog []struct {
+				Code       string `json:"code"`
+				Name       string `json:"name"`
+				LeadDays   int    `json:"lead_days"`
+				FeeCredits int64  `json:"fee_credits"`
+			} `json:"catalog"`
+		}
+		if err := r.callSociety(ctx, http.MethodGet, "/api/v1/world/tools", nil, &catResp); err != nil {
+			return true, false, err
+		}
+		var fee int64
+		var lead int
+		for _, spec := range catResp.Catalog {
+			if spec.Code == toolCode {
+				fee = spec.FeeCredits
+				lead = spec.LeadDays
+				break
+			}
+		}
+		if fee <= 0 {
+			return true, false, fmt.Errorf("unknown rental tool %q", toolCode)
+		}
+		if targetDay <= 0 {
+			targetDay = tick + int64(lead)
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, fee, fmt.Sprintf("TOOL_RENT_ESCROW:%s:d%d", toolCode, targetDay), tick, ""); err != nil {
+			return true, false, err
+		}
+		var booked struct {
+			ID         string `json:"id"`
+			ToolName   string `json:"tool_name"`
+			TargetTick int64  `json:"target_tick"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/tools/rent", map[string]any{
+			"citizen_id":  c.ID,
+			"tool_code":   toolCode,
+			"target_tick": targetDay,
+		}, &booked); err != nil {
+			if isDefinitiveRejection(err) {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(c.ID), fee, "TOOL_RENT_REFUND:"+toolCode, tick, "")
+				cancel()
+			}
+			return true, false, err
+		}
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.AccountTreasury, fee, fmt.Sprintf("TOOL_RENTAL:%s:d%d", toolCode, booked.TargetTick), tick, "rent-"+booked.ID)
+		cancel()
+		return true, true, nil
+
 	case "labor_shift":
 		// Pure-labor workshop/dockside shift (2 AP): guaranteed honest export-funded wage (Ł8)
 		// minus 1 Ł civic wage tax -> Treasury, so any citizen can always earn cash without free UBI!
+		// Clockwork Guild Lathe & Bench adds +Ł6 bonus wage!
 		idem := fmt.Sprintf("labor:%s:%d:%d", c.ID, tick, sess.apSpent)
 		if _, err := r.led.Transfer(ctx, ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), 7, "LABOR_SHIFT_WAGE", tick, idem); err != nil {
 			return true, false, err
 		}
 		_, _ = r.led.Transfer(ctx, ledger.AccountPortTrade, ledger.AccountTreasury, 1, "CIVIC_LABOR_TAX", tick, idem+":tax")
+		var latheOut struct {
+			Active bool `json:"active"`
+		}
+		if r.callSociety(ctx, http.MethodPost, "/api/v1/world/tools/use", map[string]any{
+			"citizen_id": c.ID,
+			"tool_code":  "artisan_lathe_bench",
+			"note":       "+Ł6 Clockwork Lathe wage bonus",
+		}, &latheOut) == nil && latheOut.Active {
+			_, _ = r.led.Transfer(ctx, ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), 6, "LATHE_BENCH_WAGE_BONUS", tick, idem+":lathe")
+		}
 		return true, true, nil
 
 	case "craft_arrows":
@@ -202,7 +288,10 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		return true, err == nil, err
 
 	case "go_hunting":
-		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/hunt", map[string]any{"citizen_id": c.ID}, nil)
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/hunt", map[string]any{
+			"citizen_id": c.ID,
+			"is_rainy":   sess.weather.isRainy,
+		}, nil)
 		return true, err == nil, err
 
 	case "skin_game":
@@ -221,11 +310,19 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		return true, err == nil, err
 
 	case "go_fishing":
-		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/fish", map[string]any{"citizen_id": c.ID}, nil)
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/fish", map[string]any{
+			"citizen_id":           c.ID,
+			"is_rainy_or_overcast": sess.weather.isRainy || sess.weather.isOvercast,
+			"wind_mph":             sess.weather.windMPH,
+		}, nil)
 		return true, err == nil, err
 
 	case "go_foraging":
-		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/forage", map[string]any{"citizen_id": c.ID}, nil)
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/world/craft/forage", map[string]any{
+			"citizen_id":       c.ID,
+			"is_clear_day":     sess.weather.isClearDay,
+			"after_rain_bloom": sess.weather.afterRainBloom,
+		}, nil)
 		return true, err == nil, err
 
 	case "sell_goods":
