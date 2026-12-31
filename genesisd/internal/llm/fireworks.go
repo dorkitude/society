@@ -148,14 +148,6 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 	if err != nil {
 		return CompletionResponse{}, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointBase+"/chat/completions", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return CompletionResponse{}, err
-	}
-	if authKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+authKey)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
 
 	month := ledger.MonthKey(time.Now())
 	var resID string
@@ -175,23 +167,46 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 		_ = c.led.FinalizeSpend(cleanCtx, resID, inTok, outTok, micro)
 	}
 
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		// On local timeout/cancellation AFTER dispatch, keep the conservative reservation so
-		// real upstream inference isn't zeroed out; only release on immediate pre-response errors if ctx wasn't cancelled.
-		if ctx.Err() != nil {
-			finalizeDetached(0, 0, est)
-		} else {
-			finalizeDetached(0, 0, est) // Conservative: keep est on ambiguous transport/timeout failure
+	var resp *http.Response
+	var respBytes []byte
+	const maxAttempts = 4
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			backoff := time.Duration(1<<uint(attempt)) * time.Second // 2s, 4s, 8s
+			select {
+			case <-ctx.Done():
+				finalizeDetached(0, 0, 0)
+				return CompletionResponse{}, fmt.Errorf("fireworks retry cancelled: %w", ctx.Err())
+			case <-time.After(backoff):
+			}
 		}
-		return CompletionResponse{}, fmt.Errorf("fireworks request: %w", err)
-	}
-	defer resp.Body.Close()
+		httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpointBase+"/chat/completions", bytes.NewReader(bodyBytes))
+		if reqErr != nil {
+			finalizeDetached(0, 0, 0)
+			return CompletionResponse{}, reqErr
+		}
+		if authKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+authKey)
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		finalizeDetached(0, 0, est)
-		return CompletionResponse{}, fmt.Errorf("read fireworks response: %w", err)
+		resp, err = c.httpClient.Do(httpReq)
+		if err != nil {
+			// On local timeout/cancellation AFTER dispatch, keep the conservative reservation so
+			// real upstream inference isn't zeroed out.
+			finalizeDetached(0, 0, est)
+			return CompletionResponse{}, fmt.Errorf("fireworks request: %w", err)
+		}
+		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		_ = resp.Body.Close()
+		if err != nil {
+			finalizeDetached(0, 0, est)
+			return CompletionResponse{}, fmt.Errorf("read fireworks response: %w", err)
+		}
+		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway) && attempt < maxAttempts-1 {
+			continue
+		}
+		break
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Explicit upstream HTTP error (4xx/5xx): no successful completion billed -> release reservation.

@@ -180,21 +180,21 @@ func SelectTurnModel(cfg config.Config, effectiveINT int, breakdown string, geno
 		plan.ModelID = highModel
 		plan.ReasoningEffort = "medium"
 		plan.Temperature = 0.45
-		plan.MaxTokens = 5120
+		plan.MaxTokens = 7168
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = highIn, highOut
 		plan.TierLabel = "INT 20 · Peak Mortal (frontier medium-think)"
 	case effectiveINT <= 29:
 		plan.ModelID = overcapModel
 		plan.ReasoningEffort = "medium"
 		plan.Temperature = 0.45
-		plan.MaxTokens = 6144
+		plan.MaxTokens = 8192
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = overIn, overOut
 		plan.TierLabel = "INT 21–29 · Overcap Genius (pro medium-think)"
 	default:
 		plan.ModelID = overcapModel
 		plan.ReasoningEffort = "high"
 		plan.Temperature = 0.45
-		plan.MaxTokens = 6144
+		plan.MaxTokens = 8192
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = overIn, overOut
 		plan.TierLabel = "INT 30+ · Transcendent Overcap (pro high-think)"
 	}
@@ -247,8 +247,8 @@ func SelectTurnModelWithTraits(cfg config.Config, effectiveINT int, breakdown st
 		plan.ModelID = vm
 		plan.AdapterID = ""
 		plan.ReasoningEffort = ""
-		plan.Temperature = 0.72
-		plan.MaxTokens = 3072
+		plan.Temperature = 0.78
+		plan.MaxTokens = 4096
 		plan.MaxPromptChars = maxP
 		plan.InputUSDPer1M = inR
 		plan.OutputUSDPer1M = outR
@@ -293,7 +293,7 @@ func SelectTurnModelWithTraits(cfg config.Config, effectiveINT int, breakdown st
 		plan.AdapterID = ""
 		plan.ReasoningEffort = ""
 		plan.Temperature = 0.50
-		plan.MaxTokens = 5120
+		plan.MaxTokens = 8192
 		plan.InputUSDPer1M = inR
 		plan.OutputUSDPer1M = outR
 		plan.TierLabel = "INT 14–19 · Scholar (763B reasoning MoE)"
