@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/self-governing-society/society/internal/models"
 )
 
 // NPCShopItem is a scarce NPC shop good whose price floats daily via supply & demand.
@@ -587,6 +588,43 @@ func (s *Store) SetLandTerms(ctx context.Context, parcelID, ownerID string, rent
 		return lp, err
 	}
 	return s.GetLandParcel(ctx, parcelID)
+}
+
+// EvictTenant lets a landowner remove the current tenant from one of their owned parcels.
+func (s *Store) EvictTenant(ctx context.Context, parcelID, ownerID, reason string, tick int64) (LandParcel, string, error) {
+	_ = s.EnsureLandParcelsSeeded(ctx)
+	lp, err := s.GetLandParcel(ctx, parcelID)
+	if err != nil {
+		return lp, "", err
+	}
+	if lp.OwnerID != ownerID {
+		return lp, "", fmt.Errorf("%w: only landowner %s may evict tenant from %s", ErrForbidden, lp.OwnerID, parcelID)
+	}
+	if strings.TrimSpace(lp.TenantID) == "" {
+		return lp, "", fmt.Errorf("%w: parcel %s has no tenant to evict", ErrInvalidInput, parcelID)
+	}
+	oldTenant := lp.TenantID
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := s.writer.ExecContext(ctx, `UPDATE land_parcels SET tenant_id = '', updated_at = ? WHERE id = ?`, now, parcelID); err != nil {
+		return lp, "", err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "Lease terminated by landowner."
+	}
+	_, _ = s.PushInbox(ctx, models.InboxMessage{
+		ID:        "msg-" + uuid.NewString(),
+		CitizenID: oldTenant,
+		Tick:      tick,
+		Kind:      models.InboxSystem,
+		SenderID:  ownerID,
+		Subject:   fmt.Sprintf("Eviction Notice: %s (%s)", lp.Name, lp.ID),
+		Body:      fmt.Sprintf("Landowner %s evicted you from %s (%s). Stated reason: %s", ownerID, lp.Name, lp.ID, reason),
+		Metadata:  map[string]string{"parcel_id": lp.ID, "owner_id": ownerID},
+	})
+	lp.TenantID = ""
+	lp.UpdatedAt = now
+	return lp, oldTenant, nil
 }
 
 // GetLandParcel fetches a single land parcel by ID.

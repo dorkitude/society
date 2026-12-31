@@ -13,6 +13,7 @@ func (s *Server) registerCoreEconomyRoutes() {
 	// Genesis-authenticated mutations (after ledger transfer / verification)
 	s.mux.HandleFunc("POST /api/v1/economy/shops/buy", s.requireGenesis(s.handleBuyNPCShop))
 	s.mux.HandleFunc("POST /api/v1/economy/land/{id}/terms", s.requireGenesis(s.handleSetLandTerms))
+	s.mux.HandleFunc("POST /api/v1/economy/land/{id}/evict", s.requireGenesis(s.handleEvictTenant))
 	s.mux.HandleFunc("POST /api/v1/economy/land/{id}/lease", s.requireGenesis(s.handleLeaseLand))
 	s.mux.HandleFunc("POST /api/v1/economy/land/{id}/buy", s.requireGenesis(s.handleBuyLand))
 	s.mux.HandleFunc("POST /api/v1/economy/farm/harvest", s.requireGenesis(s.handleFarmHarvest))
@@ -90,6 +91,25 @@ func (s *Server) handleSetLandTerms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, lp)
+}
+
+func (s *Server) handleEvictTenant(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	var req struct {
+		OwnerID string `json:"owner_id"`
+		Reason  string `json:"reason"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	tick, _ := s.st.CurrentTick(r.Context())
+	lp, evictedID, err := s.st.EvictTenant(r.Context(), pid, req.OwnerID, req.Reason, tick)
+	if err != nil {
+		mapStoreErr(w, err)
+		return
+	}
+	_ = s.st.TouchCitizenActionTick(r.Context(), req.OwnerID, tick, true)
+	writeJSON(w, http.StatusOK, map[string]any{"parcel": lp, "evicted_tenant_id": evictedID})
 }
 
 func (s *Server) handleLeaseLand(w http.ResponseWriter, r *http.Request) {

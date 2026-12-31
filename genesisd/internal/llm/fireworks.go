@@ -23,6 +23,8 @@ type Message struct {
 
 // CompletionRequest describes an LLM call routed through genesisd.
 type CompletionRequest struct {
+	BaseURL           string // Optional override for secondary OpenAI-compatible providers
+	APIKey            string // Optional override API key (empty + BaseURL set => keyless proxy, no Authorization header)
 	ModelID           string
 	AdapterID         string // Reserved for v2 Fireworks serverless Multi-LoRA
 	Messages          []Message
@@ -111,9 +113,14 @@ func worstCaseEstimateMicroUSD(req CompletionRequest) (inRate, outRate float64, 
 	return inRate, outRate, est
 }
 
-// Complete executes a budget-governed chat completion against Fireworks Serverless API.
+// Complete executes a budget-governed chat completion against Fireworks or an optional secondary OpenAI-compatible endpoint.
 func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (CompletionResponse, error) {
-	if c.apiKey == "" {
+	endpointBase := c.baseURL
+	authKey := c.apiKey
+	if strings.TrimSpace(req.BaseURL) != "" {
+		endpointBase = strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
+		authKey = strings.TrimSpace(req.APIKey) // Empty allowed for keyless proxies
+	} else if authKey == "" {
 		return CompletionResponse{}, fmt.Errorf("FIREWORKS_API_KEY not configured")
 	}
 	model := ResolveModel(req.ModelID, req.AdapterID)
@@ -141,11 +148,13 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 	if err != nil {
 		return CompletionResponse{}, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(bodyBytes))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointBase+"/chat/completions", bytes.NewReader(bodyBytes))
 	if err != nil {
 		return CompletionResponse{}, err
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if authKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+authKey)
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	month := ledger.MonthKey(time.Now())

@@ -257,6 +257,13 @@ func (o *Orchestrator) ExecuteJob(ctx context.Context, in JobInput) (JobResult, 
 		}
 		currentDiff = diffOut
 
+		// 1b. Security AST Guard: reject forbidden OS/exec/raw-network imports or outbound HTTP calls in laws/ BEFORE `go test` runs!
+		if astErr := validateLawsASTSafe(wtDir); astErr != nil {
+			reviewFeedback = fmt.Sprintf("Round %d: SECURITY AST GUARD REJECTED PATCH:\n%s\nRemove forbidden imports or outbound HTTP calls from laws/*.go.", round, astErr.Error())
+			log.Printf("[contractor %s] round %d AST guard rejected patch: %v", in.JobID, round, astErr)
+			continue
+		}
+
 		// 2. Automated Verification Gate (secret-stripped go test with timeout & pgid kill)
 		testOut, testErr := runGoTestSafe(ctx, wtDir)
 		// Clean any artifacts created during `go test` immediately so zero test files enter Git history.

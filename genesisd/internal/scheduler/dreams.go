@@ -119,17 +119,37 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 	userMsg := fmt.Sprintf("Sleeper profile: %s (%s, %s)\nRecent 2 Journal Entries:\n%s\n\nDivine Chaos Draws:\n%s\n\n%s",
 		c.DisplayName, c.Race, c.Profession, journalBuf.String(), divine.FormatCompact(cards), modeHint)
 
+	dreamBaseURL := ""
+	dreamAPIKey := ""
+	dreamModel := r.cfg.BaseCitizenModel
+	dreamIn, dreamOut := r.cfg.BaseInputUSDPer1M, r.cfg.BaseOutputUSDPer1M
+	dreamEffort := "low"
+	if strings.TrimSpace(r.cfg.SecondaryBaseURL) != "" && strings.TrimSpace(r.cfg.NormieModel) != "" {
+		dreamBaseURL = strings.TrimSpace(r.cfg.SecondaryBaseURL)
+		dreamAPIKey = r.cfg.SecondaryAPIKey
+		dreamModel = strings.TrimSpace(r.cfg.NormieModel)
+		dreamEffort = ""
+		if r.cfg.NormieInputUSDPer1M > 0 {
+			dreamIn = r.cfg.NormieInputUSDPer1M
+		}
+		if r.cfg.NormieOutputUSDPer1M > 0 {
+			dreamOut = r.cfg.NormieOutputUSDPer1M
+		}
+	}
+
 	resp, err := r.llmCl.Complete(ctx, llm.CompletionRequest{
-		ModelID:         r.cfg.BaseCitizenModel,
+		BaseURL:         dreamBaseURL,
+		APIKey:          dreamAPIKey,
+		ModelID:         dreamModel,
 		Messages:        []llm.Message{{Role: "system", Content: neutralDreamWeaverSystem}, {Role: "user", Content: userMsg}},
 		MaxTokens:       maxTok,
 		Temperature:     0.85,
 		JSONMode:        false,
-		ReasoningEffort: "low",
+		ReasoningEffort: dreamEffort,
 		SpendCategory:   ledger.SpendBaseTick,
 		CitizenID:       "DREAM_WEAVER",
-		InputUSDPer1M:   r.cfg.BaseInputUSDPer1M,
-		OutputUSDPer1M:  r.cfg.BaseOutputUSDPer1M,
+		InputUSDPer1M:   dreamIn,
+		OutputUSDPer1M:  dreamOut,
 	})
 	if err != nil {
 		return ""

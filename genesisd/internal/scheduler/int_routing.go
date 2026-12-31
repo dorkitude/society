@@ -14,11 +14,14 @@ import (
 type TurnModelPlan struct {
 	EffectiveINT    int
 	Breakdown       string
+	BaseURL         string
+	APIKey          string
 	ModelID         string
 	AdapterID       string
 	ReasoningEffort string
 	Temperature     float64
 	MaxTokens       int
+	MaxPromptChars  int // Optional prompt character cap for 32K-context models (0 = default)
 	InputUSDPer1M   float64
 	OutputUSDPer1M  float64
 	SpendCategory   ledger.SpendCategory
@@ -142,35 +145,35 @@ func SelectTurnModel(cfg config.Config, effectiveINT int, breakdown string, geno
 		plan.ModelID = lowModel
 		plan.ReasoningEffort = "none"
 		plan.Temperature = 0.78
-		plan.MaxTokens = 2560
+		plan.MaxTokens = 3072
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = lowIn, lowOut
 		plan.TierLabel = "INT ≤8 · Impulsive (no-think, high-temp)"
 	case effectiveINT <= 11:
-		plan.ModelID = lowModel
-		plan.ReasoningEffort = "none"
-		plan.Temperature = 0.55
-		plan.MaxTokens = 2560
-		plan.InputUSDPer1M, plan.OutputUSDPer1M = lowIn, lowOut
-		plan.TierLabel = "INT 9–11 · Everyday (fast no-think)"
+		plan.ModelID = baseModel
+		plan.ReasoningEffort = "low"
+		plan.Temperature = 0.68
+		plan.MaxTokens = 3584
+		plan.InputUSDPer1M, plan.OutputUSDPer1M = baseIn, baseOut
+		plan.TierLabel = "INT 9–11 · Everyday (spontaneous low-think)"
 	case effectiveINT <= 14:
 		plan.ModelID = baseModel
 		plan.ReasoningEffort = "low"
 		plan.Temperature = 0.50
-		plan.MaxTokens = 3584
+		plan.MaxTokens = 4608
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = baseIn, baseOut
 		plan.TierLabel = "INT 12–14 · Sharp (low-think)"
 	case effectiveINT <= 17:
 		plan.ModelID = baseModel
 		plan.ReasoningEffort = "medium"
 		plan.Temperature = 0.50
-		plan.MaxTokens = 4096
+		plan.MaxTokens = 6144
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = baseIn, baseOut
 		plan.TierLabel = "INT 15–17 · Scholar (medium-think)"
 	case effectiveINT <= 19:
 		plan.ModelID = baseModel
 		plan.ReasoningEffort = "high"
 		plan.Temperature = 0.48
-		plan.MaxTokens = 5120
+		plan.MaxTokens = 6656
 		plan.InputUSDPer1M, plan.OutputUSDPer1M = baseIn, baseOut
 		plan.TierLabel = "INT 18–19 · Polymath (high-think)"
 	case effectiveINT == 20:
@@ -206,5 +209,96 @@ func SelectTurnModel(cfg config.Config, effectiveINT int, breakdown string, geno
 	if gm != "" && gm != baseModel && !hasGeniusPotion && effectiveINT <= 20 {
 		plan.ModelID = gm
 	}
+	return plan
+}
+
+// SelectTurnModelWithTraits extends INT-tiered routing with an optional 4-tier multi-provider ladder:
+//   - High-Machiavellianism / high-Moral-Flexibility citizens -> VillainModel on SecondaryBaseURL (abliterated)
+//   - Everyday citizens (INT <= 13)                          -> NormieModel on SecondaryBaseURL (cheap MoE)
+//   - Scholars & Strategists (INT 14..19)                    -> ScholarModel on SecondaryBaseURL (large reasoning MoE)
+//   - Prodigies (INT >= 20) & Genius Potion overcap          -> Fireworks flagship HighInt / ElixirSmart models
+func SelectTurnModelWithTraits(cfg config.Config, effectiveINT int, breakdown string, genomeModelID, genomeAdapterID string, hasGeniusPotion bool, machiavellianism, moralFlexibility int) TurnModelPlan {
+	plan := SelectTurnModel(cfg, effectiveINT, breakdown, genomeModelID, genomeAdapterID, hasGeniusPotion)
+	secBase := strings.TrimSpace(cfg.SecondaryBaseURL)
+	if secBase == "" || hasGeniusPotion || effectiveINT >= 20 {
+		return plan
+	}
+
+	minTrait := cfg.VillainMinTrait
+	if minTrait <= 0 {
+		minTrait = 70
+	}
+
+	// 1. Abliterated villain cohort (Machiavellianism >= threshold OR MoralFlexibility >= threshold)
+	if vm := strings.TrimSpace(cfg.VillainModel); vm != "" && (machiavellianism >= minTrait || moralFlexibility >= minTrait) {
+		inR, outR := cfg.VillainInputUSDPer1M, cfg.VillainOutputUSDPer1M
+		if inR <= 0 {
+			inR = 0.12
+		}
+		if outR <= 0 {
+			outR = 0.36
+		}
+		maxP := cfg.VillainMaxPromptChars
+		if maxP <= 0 {
+			maxP = 64000 // Safe 32K-context guard (~18-20K prompt tokens + 3K output)
+		}
+		plan.BaseURL = secBase
+		plan.APIKey = cfg.SecondaryAPIKey
+		plan.ModelID = vm
+		plan.AdapterID = ""
+		plan.ReasoningEffort = ""
+		plan.Temperature = 0.72
+		plan.MaxTokens = 3072
+		plan.MaxPromptChars = maxP
+		plan.InputUSDPer1M = inR
+		plan.OutputUSDPer1M = outR
+		plan.TierLabel = fmt.Sprintf("Villain Cohort (Mach=%d/MFlex=%d · abliterated)", machiavellianism, moralFlexibility)
+		return plan
+	}
+
+	// 2. Everyday practical citizens (INT <= 13) -> ultra-cheap MoE
+	if nm := strings.TrimSpace(cfg.NormieModel); nm != "" && effectiveINT <= 13 {
+		inR, outR := cfg.NormieInputUSDPer1M, cfg.NormieOutputUSDPer1M
+		if inR <= 0 {
+			inR = 0.06
+		}
+		if outR <= 0 {
+			outR = 0.36
+		}
+		plan.BaseURL = secBase
+		plan.APIKey = cfg.SecondaryAPIKey
+		plan.ModelID = nm
+		plan.AdapterID = ""
+		plan.ReasoningEffort = ""
+		plan.Temperature = 0.62
+		plan.MaxTokens = 3584
+		plan.InputUSDPer1M = inR
+		plan.OutputUSDPer1M = outR
+		plan.TierLabel = "INT ≤13 · Everyday (cheap MoE)"
+		return plan
+	}
+
+	// 3. Scholars & Strategists (INT 14..19) -> high-reasoning MoE
+	if sm := strings.TrimSpace(cfg.ScholarModel); sm != "" && effectiveINT >= 14 && effectiveINT <= 19 {
+		inR, outR := cfg.ScholarInputUSDPer1M, cfg.ScholarOutputUSDPer1M
+		if inR <= 0 {
+			inR = 0.10
+		}
+		if outR <= 0 {
+			outR = 0.60
+		}
+		plan.BaseURL = secBase
+		plan.APIKey = cfg.SecondaryAPIKey
+		plan.ModelID = sm
+		plan.AdapterID = ""
+		plan.ReasoningEffort = ""
+		plan.Temperature = 0.50
+		plan.MaxTokens = 5120
+		plan.InputUSDPer1M = inR
+		plan.OutputUSDPer1M = outR
+		plan.TierLabel = "INT 14–19 · Scholar (763B reasoning MoE)"
+		return plan
+	}
+
 	return plan
 }

@@ -57,6 +57,21 @@ type Config struct {
 	ContractorInputUSDPer1M  float64 `json:"contractor_input_usd_per_1m"`
 	ContractorOutputUSDPer1M float64 `json:"contractor_output_usd_per_1m"`
 
+	// Optional Secondary OpenAI-Compatible Provider (e.g., Featherless PAYG for cheap MoEs + abliterated villains)
+	SecondaryBaseURL       string  `json:"secondary_base_url,omitempty"`
+	SecondaryAPIKey        string  `json:"-"` // Loaded from SECONDARY_API_KEY or FEATHERLESS_API_KEY env; empty allowed for keyless proxies
+	NormieModel            string  `json:"normie_model,omitempty"`
+	NormieInputUSDPer1M    float64 `json:"normie_input_usd_per_1m,omitempty"`
+	NormieOutputUSDPer1M   float64 `json:"normie_output_usd_per_1m,omitempty"`
+	ScholarModel           string  `json:"scholar_model,omitempty"`
+	ScholarInputUSDPer1M   float64 `json:"scholar_input_usd_per_1m,omitempty"`
+	ScholarOutputUSDPer1M  float64 `json:"scholar_output_usd_per_1m,omitempty"`
+	VillainModel           string  `json:"villain_model,omitempty"`
+	VillainInputUSDPer1M   float64 `json:"villain_input_usd_per_1m,omitempty"`
+	VillainOutputUSDPer1M  float64 `json:"villain_output_usd_per_1m,omitempty"`
+	VillainMinTrait        int     `json:"villain_min_trait,omitempty"` // Route to VillainModel when Machiavellianism or MoralFlexibility >= threshold (default 70)
+	VillainMaxPromptChars  int     `json:"villain_max_prompt_chars,omitempty"` // Context safety guard for 32K models (default 64000 chars)
+
 	// Brave Search API
 	BraveBaseURL         string  `json:"brave_base_url"`
 	BraveAPIKey          string  `json:"-"` // Loaded from BRAVE_API_KEY env, never serialized to disk
@@ -292,6 +307,11 @@ func Load(path string) (Config, error) {
 	}
 	if env := os.Getenv("GENESIS_TOKEN"); env != "" {
 		c.GenesisToken = env
+	}
+	if env := os.Getenv("SECONDARY_API_KEY"); env != "" {
+		c.SecondaryAPIKey = env
+	} else if env := os.Getenv("FEATHERLESS_API_KEY"); env != "" {
+		c.SecondaryAPIKey = env
 	}
 	return c, nil
 }
