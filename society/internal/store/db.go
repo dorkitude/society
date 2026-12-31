@@ -477,7 +477,25 @@ CREATE INDEX IF NOT EXISTS idx_scroll_reviews_listing ON scroll_reviews(listing_
 	if err := s.migrateCitizenFantasyColumns(ctx); err != nil {
 		return err
 	}
-	return s.initStardewLifeSchema(ctx)
+	if err := s.initStardewLifeSchema(ctx); err != nil {
+		return err
+	}
+	if err := s.initLootExpansionSchema(ctx); err != nil {
+		return err
+	}
+	if err := s.initSocialExpansionSchema(ctx); err != nil {
+		return err
+	}
+	if err := s.initHeritageExpansionSchema(ctx); err != nil {
+		return err
+	}
+	if err := s.initFestivalExpansionSchema(ctx); err != nil {
+		return err
+	}
+	if err := s.initGrandExpansionSchema(ctx); err != nil {
+		return err
+	}
+	return s.initCivicIntrigueSchema(ctx)
 }
 
 func (s *Store) migrateCitizenFantasyColumns(ctx context.Context) error {

@@ -749,6 +749,12 @@ func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, food
 	if prof == "yeoman_farmer" {
 		baseUnits *= 1.5
 	}
+	if s.HasParcelUpgrade(ctx, lp.ID, "irrigation_ditch") {
+		baseUnits *= 1.3
+	}
+	if s.HasParcelUpgrade(ctx, lp.ID, "root_cellar") {
+		baseUnits += 1.0
+	}
 	if rent, ok := s.ActiveToolRental(ctx, farmerID, "seed_drill_plow", tick); ok {
 		baseUnits *= 2.5
 		rainBonus := len(recentRain) > 0 && recentRain[0]
@@ -785,6 +791,11 @@ func (s *Store) HarvestAndListFood(ctx context.Context, farmerID, parcelID, food
 			rec.ID, rec.FarmerID, rec.ParcelID, rec.FoodName, rec.UnitPrice, rec.UnitsLeft, rec.MoodDelta, rec.HarvestTick, rec.CreatedAt)
 		return err
 	})
+	if err == nil {
+		// Also harvest a seasonal crop item from the expanded 84-item catalog into the farmer's pack!
+		isRain := len(recentRain) > 0 && recentRain[0]
+		_, _ = s.RollExpandedDrop(ctx, farmerID, "farm_crop", tick, isRain, false)
+	}
 	return rec, err
 }
 

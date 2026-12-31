@@ -922,6 +922,12 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 	recentCultureActs := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM life_activity_log WHERE category IN ('culture','civic','gift') AND tick >= %d GROUP BY citizen_id`, tick-5))
 	recentBathTick := loadIntMap(`SELECT citizen_id, COALESCE(MAX(tick),0) FROM bathhouse_visits GROUP BY citizen_id`)
 	bundleDonCnt := loadIntMap(`SELECT citizen_id, COUNT(*) FROM civic_bundle_donations GROUP BY citizen_id`)
+	collectorRedCnt := loadIntMap(`SELECT citizen_id, COUNT(*) FROM collector_redemptions GROUP BY citizen_id`)
+	vaultOwned := loadIntMap(`SELECT citizen_id, COUNT(*) FROM citizen_upgrades WHERE upgrade_code = 'heirloom_vault' GROUP BY citizen_id`)
+	dynastyTier := loadIntMap(`SELECT owner_id, tier FROM dynasty_heirlooms`)
+	dynastySignet := loadIntMap(`SELECT citizen_id, COUNT(*) FROM citizen_upgrades WHERE upgrade_code = 'dynasty_signet' GROUP BY citizen_id`)
+	follyOwned := loadIntMap(`SELECT owner_id, COUNT(*) FROM estate_follies GROUP BY owner_id`)
+	starDeeds := loadIntMap(`SELECT owner_id, COUNT(*) FROM j2000_star_registry WHERE owner_id != '' GROUP BY owner_id`)
 	recentArgsCnt := loadIntMap(fmt.Sprintf(`SELECT author_id, COUNT(*) FROM argument_nodes WHERE created_tick >= %d GROUP BY author_id`, tick-5))
 	recentVotesCnt := loadIntMap(fmt.Sprintf(`SELECT citizen_id, COUNT(*) FROM opinions WHERE updated_tick >= %d GROUP BY citizen_id`, tick-5))
 	recentRevsCnt := loadIntMap(fmt.Sprintf(`SELECT reviewer_id, COUNT(*) FROM scroll_reviews WHERE tick >= %d GROUP BY reviewer_id`, tick-5))
@@ -964,22 +970,41 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 	// Load all active citizens
 	type citRow struct {
 		id, houseID, estate string
+		lastWoken           int64
 		lastAction          int64
 		wvEdits             int
 		ageYears            int
 	}
 	var cits []citRow
-	cRows, err := s.reader.QueryContext(ctx, `SELECT id, house_id, estate_tier, last_action_tick, worldview_edits_in_window, COALESCE(age_years, 24) FROM citizens WHERE status = 'active'`)
+	cRows, err := s.reader.QueryContext(ctx, `SELECT id, house_id, estate_tier, last_woken_tick, last_action_tick, worldview_edits_in_window, COALESCE(age_years, 24) FROM citizens WHERE status = 'active'`)
 	if err != nil {
 		return 0, err
 	}
 	for cRows.Next() {
 		var r citRow
-		if err := cRows.Scan(&r.id, &r.houseID, &r.estate, &r.lastAction, &r.wvEdits, &r.ageYears); err == nil {
+		if err := cRows.Scan(&r.id, &r.houseID, &r.estate, &r.lastWoken, &r.lastAction, &r.wvEdits, &r.ageYears); err == nil {
 			cits = append(cits, r)
 		}
 	}
 	_ = cRows.Close()
+
+	// Last AP spent on each citizen's most recent logged wake (penalizes coasting passively when woken!)
+	lastWakeAP := loadIntMap(`
+		SELECT d.citizen_id, d.ap_spent FROM day_ap_logs d
+		JOIN (SELECT citizen_id, MAX(tick) AS mt FROM day_ap_logs GROUP BY citizen_id) m
+		  ON d.citizen_id = m.citizen_id AND d.tick = m.mt`)
+
+	// Compute business equity + real estate (owned arable land parcels) value per citizen!
+	if landRows, lerr := s.reader.QueryContext(ctx, `SELECT owner_id, COALESCE(SUM(sale_price), 0) FROM land_parcels WHERE owner_id != '' GROUP BY owner_id`); lerr == nil {
+		for landRows.Next() {
+			var oid string
+			var lval int64
+			if landRows.Scan(&oid, &lval) == nil {
+				equityVal[oid] += lval
+			}
+		}
+		_ = landRows.Close()
+	}
 
 	// Compute median net worth for prosperity scaling
 	var totalNW int64
@@ -997,8 +1022,16 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		eq := equityVal[c.id]
 		nw := liq + eq
 
-		// Daily engagement decay: keeping happiness thriving requires doing >= 1-2 meaningful actions near-daily!
-		// Idle/passive drag grows each day without meaningful AP engagement.
+		// Circadian-fair daily engagement decay scaled cleanly to population/wake cycle:
+		// 1) Citizens who woke up recently and coasted (< 3 AP spent) feel immediate restlessness (-7 drag).
+		// 2) Citizens idle past one normal circadian wake cycle decay steadily (-3.5/day).
+		circadianGrace := int64(3)
+		if nCits := int64(len(cits)); nCits > 210 {
+			circadianGrace = (nCits + 69) / 70
+			if circadianGrace > 5 {
+				circadianGrace = 5
+			}
+		}
 		idleDays := int64(0)
 		if lt := lastActiveAPTick[c.id]; lt > 0 && tick > lt {
 			idleDays = tick - lt
@@ -1006,8 +1039,11 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			idleDays = tick - c.lastAction
 		}
 		stagnationDrag := 0.0
-		if idleDays >= 2 {
-			stagnationDrag = math.Min(18.0, float64(idleDays-1)*4.5)
+		if idleDays > circadianGrace {
+			stagnationDrag = math.Min(15.0, float64(idleDays-circadianGrace)*3.5)
+		}
+		if c.lastWoken > 0 && tick-c.lastWoken <= 2 && lastWakeAP[c.id] < 3 {
+			stagnationDrag += 7.0 // Woke up and barely did anything!
 		}
 		dailyMomentum := math.Min(14.0, float64(recentPaidAP[c.id])*1.4+float64(recentLifeActs[c.id])*3.0)
 
@@ -1023,7 +1059,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			romBonus += 6.0
 		}
 		petBonus := math.Min(8.0, float64(petLoyalty[c.id])*0.09)
-		belonging := clampScore(10 + math.Min(36, friendSum[c.id]*0.26) + math.Min(14, float64(friendCount[c.id])*3.0) + math.Min(10, float64(activeProj[c.id])*3.5) + chatBelonging + romBonus + petBonus - stagnationDrag*0.6)
+		belonging := clampScore(10 + math.Min(36, friendSum[c.id]*0.26) + math.Min(14, float64(friendCount[c.id])*3.0) + math.Min(10, float64(activeProj[c.id])*3.5) + chatBelonging + romBonus + petBonus - stagnationDrag*0.95)
 		// 3. Renown (endorsements, verified scrolls, proposals, museum donations, culture, elder gravitas)
 		gearRenown := math.Min(10.0, float64(itemCnt[c.id])*2.5+float64(rareItemCnt[c.id])*3.5)
 		chatRenown := math.Min(6.0, float64(chatRecentCnt[c.id])*2.5)
@@ -1048,7 +1084,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 				lawgiverRenown += 12.0
 			}
 		}
-		cultureRenown := math.Min(14.0, float64(bundleDonCnt[c.id])*4.0+float64(recentCultureActs[c.id])*4.0)
+		cultureRenown := math.Min(18.0, float64(bundleDonCnt[c.id])*4.0+float64(recentCultureActs[c.id])*4.0+float64(collectorRedCnt[c.id])*12.0)
 		renown := clampScore(10 + 14*math.Log1p(float64(endsRec[c.id])) + 11*math.Log1p(float64(revsVerified[c.id]+salesRec[c.id])) + lawgiverRenown + gearRenown + chatRenown + cultureRenown + elderRenown - stagnationDrag*0.35)
 		// 4. Civic Agency (40% lifetime + 60% recent 5-day votes/arguments/proposals so civic neglect decays!)
 		leadBonus := 0.0
@@ -1059,7 +1095,7 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		civicAgency := clampScore(10 + 8*math.Log1p(float64(votesCnt[c.id])) + 8*math.Log1p(float64(argsCnt[c.id])) + 9*math.Log1p(float64(billsProp[c.id]+orgPropsCnt[c.id])) + recentCivic + leadBonus + lawgiverCivic - stagnationDrag*0.4)
 		// 5. Craft Mastery (rolling 4-day craft/homestead/gathering/profession momentum + lifetime scholarship!)
 		recentCraft := math.Min(30.0, float64(recentCraftActs[c.id])*8.0+float64(recentRevsCnt[c.id])*10.0)
-		craftMastery := clampScore(12 + 10*math.Log1p(float64(pubsCnt[c.id]*2+revsWritten[c.id])) + 8*float64(minInt64(retainersCnt[c.id], 2)) + 5*math.Log1p(float64(betsCnt[c.id])) + recentCraft - stagnationDrag*0.6)
+		craftMastery := clampScore(12 + 10*math.Log1p(float64(pubsCnt[c.id]*2+revsWritten[c.id])) + 8*float64(minInt64(retainersCnt[c.id], 2)) + 5*math.Log1p(float64(betsCnt[c.id])) + recentCraft - stagnationDrag*0.95)
 		// 6. Epistemic Growth (recency-weighted world model + recent reviews/library/crux flips)
 		wmBonus := 0.0
 		if wt, ok := worldModelTick[c.id]; ok && wt > 0 {
@@ -1095,6 +1131,21 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 		if marriedSet[c.id] {
 			familyBonus += 8.0
 		}
+		if vaultOwned[c.id] > 0 {
+			familyBonus += 12.0 // Permanent Gilded Family Heirloom Vault prestige!
+		}
+		if dynastyTier[c.id] > 0 {
+			familyBonus += float64(dynastyTier[c.id]) * 4.0 // Tier I-V Dynasty Heirloom legacy!
+		}
+		if dynastySignet[c.id] > 0 {
+			familyBonus += 10.0 // Sovereign Family Crest Signet!
+		}
+		if follyOwned[c.id] > 0 {
+			familyBonus += 10.0 // Grand Estate Tea Pavilion prestige!
+		}
+		if starDeeds[c.id] > 0 {
+			familyBonus += math.Min(10.0, float64(starDeeds[c.id])*5.0) // Real J2000 Star Dedication!
+		}
 		kinshipPride := 42.0
 		if c.houseID != "" {
 			hsScore := houseOverall[c.houseID]
@@ -1119,9 +1170,9 @@ func (s *Store) ComputeAndRecordDailyHappiness(ctx context.Context, tick int64, 
 			age := tick - lt
 			switch {
 			case age <= 1:
-				diaryBoost += 18.0 // Fresh today/yesterday reflection -> strong lift!
+				diaryBoost += 14.0 // Fresh today/yesterday reflection -> solid lift!
 			case age <= 3:
-				diaryBoost += 9.0
+				diaryBoost += 6.0
 			default:
 				diaryBoost -= 12.0 // Unexamined-mind Mental Health drag after 4+ Days without writing
 			}

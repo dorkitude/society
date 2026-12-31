@@ -57,14 +57,14 @@ func TestToolRentalsAndClearDayForaging(t *testing.T) {
 		t.Fatalf("expected lathe target Day 11, got %d", lathe.TargetTick)
 	}
 
-	// 2. Advance to Day 11 -> lathe activates; unused on Day 11 -> expires on Day 12!
+	// 2. Advance to Day 11 -> lathe activates; Day 12 -> basket activates (lathe remains in its 4-day pickup window until Day 16!)
 	act, exp, err := st.AdvanceToolRentalsForDay(ctx, 11)
 	if err != nil || act != 1 || exp != 0 {
 		t.Fatalf("Day 11 advance: got act=%d exp=%d err=%v", act, exp, err)
 	}
 	act, exp, err = st.AdvanceToolRentalsForDay(ctx, 12)
-	if err != nil || act != 1 || exp != 1 {
-		t.Fatalf("Day 12 advance: expected basket activated (1) and unused lathe expired (1), got act=%d exp=%d err=%v", act, exp, err)
+	if err != nil || act != 1 || exp != 0 {
+		t.Fatalf("Day 12 advance: expected basket activated (1) and lathe still in pickup window (exp=0), got act=%d exp=%d err=%v", act, exp, err)
 	}
 
 	// 3. Hard Clear-Day Foraging Rule: Rainy/Overcast day MUST reject foraging!
@@ -97,9 +97,9 @@ func TestToolRentalsAndClearDayForaging(t *testing.T) {
 		t.Fatalf("expected 3x Foraging Basket yield >= 6, got %d (plain=%d)", dropBasket.Qty, dropPlain.Qty)
 	}
 
-	// Advance to Day 13 -> used basket becomes status='used'
-	if _, _, err := st.AdvanceToolRentalsForDay(ctx, 13); err != nil {
-		t.Fatalf("Day 13 advance failed: %v", err)
+	// Advance to Day 16 -> used basket becomes status='used', unused lathe expires past its 4-day pickup window!
+	if _, _, err := st.AdvanceToolRentalsForDay(ctx, 16); err != nil {
+		t.Fatalf("Day 16 advance failed: %v", err)
 	}
 	list, err := st.ListCitizenToolRentals(ctx, cit.ID, 10)
 	if err != nil || len(list) != 2 {

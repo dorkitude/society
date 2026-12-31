@@ -100,13 +100,32 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 	pendingThinking, _ := s.st.ListCitizenPendingThinkingRoles(r.Context(), cid)
 	var activeTools, upcomingTools []store.ToolRental
 	for _, tr := range rentals {
-		if tr.TargetTick == tick && (tr.Status == "active" || tr.Status == "reserved") {
+		if tr.TargetTick <= tick && tr.TargetTick+4 >= tick && (tr.Status == "active" || tr.Status == "reserved") {
 			activeTools = append(activeTools, tr)
 		} else if tr.TargetTick > tick && tr.Status == "reserved" {
 			upcomingTools = append(upcomingTools, tr)
 		}
 	}
+	packQty := map[string]int{}
+	for _, pi := range pack {
+		packQty[pi.ItemCode] = pi.Qty
+	}
+	openErrs, _ := s.st.ListOpenErrands(r.Context())
+	var matchingErrands []store.ErrandContract
+	for _, ec := range openErrs {
+		if ec.PatronID != cid && packQty[ec.ItemCode] >= ec.Qty {
+			matchingErrands = append(matchingErrands, ec)
+			if len(matchingErrands) >= 4 {
+				break
+			}
+		}
+	}
 	stardew := s.st.GetCitizenStardewSummary(r.Context(), cid, tick)
+	loot := s.st.GetCitizenLootSummary(r.Context(), cid, tick)
+	social := s.st.GetSocialExpansionSummary(r.Context(), cid, tick)
+	heritage := s.st.GetHeritageExpansionSummary(r.Context(), cid, tick)
+	festival := s.st.GetFestivalExpansionSummary(r.Context(), cid, tick)
+	grand := s.st.GetGrandExpansionSummary(r.Context(), cid, tick)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tick":                   tick,
 		"date":                   calendar.DateForDay(tick),
@@ -118,7 +137,13 @@ func (s *Server) handleCitizenWorldState(w http.ResponseWriter, r *http.Request)
 		"active_tools":           activeTools,
 		"upcoming_tools":         upcomingTools,
 		"pending_thinking_roles": pendingThinking,
+		"matching_errands":       matchingErrands,
 		"stardew":                stardew,
+		"loot":                   loot,
+		"social":                 social,
+		"heritage":               heritage,
+		"festival":               festival,
+		"grand":                  grand,
 	})
 }
 

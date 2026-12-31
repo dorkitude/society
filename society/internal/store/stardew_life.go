@@ -222,9 +222,9 @@ var ProfessionActions = map[string]ProfessionActionSpec{
 		BasicName:      "Survey Mall & Market Prices",
 		BasicDesc:      "Index daily shop spreads -> +1 price_ledger (Ł8)",
 		SpecialtyCode:  "publish_fiscal_brief",
-		SpecialtyName:  "Publish Exchequer Fiscal Brief",
+		SpecialtyName:  "Publish City Budget Brief",
 		SpecialtyAP:    2,
-		SpecialtyDesc:  "Post macro liquidity & price report to #bourse -> earns +Ł12 Mint assay stipend + Renown!",
+		SpecialtyDesc:  "Post macro liquidity & price report to #bourse -> earns +Ł12 Mint stipend + Renown!",
 		StipendCredits: 12,
 	},
 	"cipher_warden": {
@@ -385,7 +385,7 @@ var ThriftStoreExtraPrices = map[string]struct {
 	"field_notes":         {Name: "Natural Philosophy Field Notes", Price: 8},
 	"alchemical_reagent":  {Name: "Distilled Botanical Reagent", Price: 20},
 	"actuarial_table":     {Name: "Actuarial Probability Table", Price: 8},
-	"price_ledger":        {Name: "Exchequer Price Index Sheet", Price: 8},
+	"price_ledger":        {Name: "Market Price Index Sheet", Price: 8},
 	"cipher_seal":         {Name: "Verified Cipher Wax Seal", Price: 8},
 	"penny_pamphlet":      {Name: "Town-Square Penny Pamphlet", Price: 7},
 	"clause_compendium":   {Name: "Model Charter Clauses Sheet", Price: 8},
@@ -765,10 +765,13 @@ func (s *Store) CourtCitizen(ctx context.Context, actorID, targetID, note, giftC
 			_ = s.AddPackItem(ctx, targetID, it.ItemCode, it.ItemName, it.Kind, 1, it.MoodDelta, it.BaseValue, tick)
 			delta += 10.0
 			if strings.Contains(it.ItemCode, "rose") || strings.Contains(it.ItemCode, "locket") || strings.Contains(it.ItemCode, "ring") || strings.Contains(it.ItemCode, "tulip") || strings.Contains(it.ItemCode, "dahlia") {
-				delta += 8.0
+				delta += 10.0
 			}
 			giftSummary = " (gifted " + it.ItemName + ")"
 		}
+	} else if _, err := s.ConsumePackItem(ctx, actorID, "silver_locket_blank", 1, tick); err == nil {
+		delta += 18.0
+		giftSummary = " (presented an Engraved Silver Keepsake Locket!)"
 	}
 	a, b := canonicalPair(actorID, targetID)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -1013,8 +1016,8 @@ func (s *Store) WeaveChildWithWizard(ctx context.Context, parentAID, parentBID s
 		}
 		lastWeave = -100
 	} else if rErr == nil {
-		if tick-lastWeave < 8 {
-			return models.Citizen{}, 0, fmt.Errorf("%w: Archmage Veridian's Silver Loom needs %d more Day(s) before weaving another child for this couple", ErrInvalidInput, 8-(tick-lastWeave))
+		if tick-lastWeave < 14 {
+			return models.Citizen{}, 0, fmt.Errorf("%w: Archmage Veridian's Silver Loom needs %d more Day(s) before weaving another child for this couple", ErrInvalidInput, 14-(tick-lastWeave))
 		}
 	}
 
@@ -1087,15 +1090,11 @@ func (s *Store) WeaveChildWithWizard(ctx context.Context, parentAID, parentBID s
 	_ = s.BoostFriendship(ctx, parentBID, created.ID, "Parent-Child Cradle-Loom Bond", 60.0, tick)
 	s.recordLifeActivity(ctx, parentAID, "family", "visit_cradle_wizard", "Welcomed child "+created.DisplayName, tick)
 	s.recordLifeActivity(ctx, parentBID, "family", "visit_cradle_wizard", "Welcomed child "+created.DisplayName, tick)
-	blessingNote := ""
-	if boostTier > 0 {
-		blessingNote = fmt.Sprintf(" (blessed with Tier-%d Gene Maximization Elixir!)", boostTier)
-	}
-	_, _ = s.SpeakInParlor(ctx, "hearth", parentAID, fmt.Sprintf("✨ Cradle-Wizard Announcement! Archmage Veridian of the Silver Loom has woven a new baby citizen — **%s** (@%s, %s, Gen %d) — blending the essences of %s & %s%s!", created.DisplayName, created.Handle, created.Race, nextGen, pA.DisplayName, pB.DisplayName, blessingNote))
-	return created, boostTier, nil
+	_, _ = s.SpeakInParlor(ctx, "hearth", parentAID, fmt.Sprintf("✨ Cradle-Wizard Announcement! The Cradle Wizard has woven a new baby citizen — **%s** (@%s, %s, Gen %d) — inheriting a ~50/50 mix of genes from %s & %s!", created.DisplayName, created.Handle, created.Race, nextGen, pA.DisplayName, pB.DisplayName))
+	return created, 0, nil
 }
 
-// ApplyGeneMaxElixir permanently upgrades a citizen's RPG stats in genome_json and charges gene_boost_tier!
+// ApplyGeneMaxElixir permanently boosts the drinker's own somatic RPG stats (never alters germline genes!).
 func (s *Store) ApplyGeneMaxElixir(ctx context.Context, citizenID string, tier int, tick int64) (string, error) {
 	c, err := s.GetCitizenPrivate(ctx, citizenID)
 	if err != nil {
@@ -1109,9 +1108,8 @@ func (s *Store) ApplyGeneMaxElixir(ctx context.Context, citizenID string, tier i
 	_, err = s.writer.ExecContext(ctx, `
 		UPDATE citizens
 		SET genome_json = ?,
-		    gene_boost_tier = MAX(gene_boost_tier, ?),
 		    updated_tick = ?
-		WHERE id = ?`, string(gj), tier, tick, citizenID)
+		WHERE id = ?`, string(gj), tick, citizenID)
 	if err != nil {
 		return "", err
 	}
@@ -1120,8 +1118,8 @@ func (s *Store) ApplyGeneMaxElixir(ctx context.Context, citizenID string, tier i
 		CitizenID: citizenID,
 		SenderID:  "SILVER_FLASK_APOTHECARY",
 		Kind:      "system",
-		Subject:   fmt.Sprintf("Gene Maximization Elixir (Tier %d) Imbibed!", tier),
-		Body:      fmt.Sprintf("Permanent genetic refinement applied: %s. Your next child woven by Archmage Veridian will also inherit a Tier-%d hereditary blessing!", summary, tier),
+		Subject:   fmt.Sprintf("Stat Training Potion (Tier %d) Imbibed!", tier),
+		Body:      fmt.Sprintf("Permanent personal stat boost applied: %s. (Personal stat boosts do not alter your inherited genes or pass on to children.)", summary),
 		Tick:      tick,
 	})
 	return summary, nil
@@ -1322,13 +1320,24 @@ func (s *Store) BrewArtisan(ctx context.Context, citizenID, inputCode string, ti
 }
 
 // 3. TendGarden (1 AP): Grow & harvest seasonal heirloom flowers & rare Moonlit Roses!
+// Consuming heirloom_seeds from pack guarantees a rare Moonlit Indigo Rose (Ł26) + extra bouquet!
 func (s *Store) TendGarden(ctx context.Context, citizenID string, tick int64, isRainy bool) (CraftDrop, error) {
 	s.ensureHomestead(ctx, citizenID)
 	wd := calendar.DateForDay(tick)
 	rng := worldRNG(citizenID, tick, "garden")
+	usedSeeds := false
+	if _, err := s.ConsumePackItem(ctx, citizenID, "heirloom_seeds", 1, tick); err == nil {
+		usedSeeds = true
+	}
+	hasGreenhouse := s.HasCitizenUpgrade(ctx, citizenID, "greenhouse_dome")
+	luck, _ := s.CitizenLuckBonus(ctx, citizenID, tick)
 	var d CraftDrop
-	if rng.IntN(100) >= 84 {
-		d = CraftDrop{"moonlit_rose", "Rare Moonlit Indigo Rose", "luxury", 1, 26}
+	if usedSeeds || rng.IntN(100)+luck >= 84 || (hasGreenhouse && rng.IntN(100) >= 65) {
+		qty := 1
+		if usedSeeds || hasGreenhouse {
+			qty = 2
+		}
+		d = CraftDrop{"moonlit_rose", "Rare Moonlit Indigo Rose", "luxury", qty, 26}
 	} else {
 		qty := 2
 		if isRainy {
@@ -1437,15 +1446,23 @@ func (s *Store) BondPet(ctx context.Context, citizenID, species, petName string,
 		return pet, nil, false, err
 	}
 
-	pet.Loyalty = min(100, pet.Loyalty+8)
+	usedTreats := false
+	if _, err := s.ConsumePackItem(ctx, citizenID, "pet_treats", 1, tick); err == nil {
+		usedTreats = true
+	}
+	bonusLoy := 8
+	if usedTreats {
+		bonusLoy = 16
+	}
+	pet.Loyalty = min(100, pet.Loyalty+bonusLoy)
 	pet.LastCareTick = tick
 	_, _ = s.writer.ExecContext(ctx, `UPDATE citizen_pets SET loyalty = ?, last_care_tick = ? WHERE id = ?`, pet.Loyalty, tick, pet.ID)
 	s.recordLifeActivity(ctx, citizenID, "pet", "bond_pet", fmt.Sprintf("Walked & bonded with %s (%s)", pet.Name, pet.Species), tick)
 
-	// Loyalty-scaled chance (30..55%) for pet to sniff out a cozy find!
+	// Loyalty-scaled chance (30..55%, or 100% with pet_treats!) for pet to sniff out a cozy find!
 	rng := worldRNG(citizenID, tick, "pet-find")
 	var found *CraftDrop
-	if rng.IntN(100) < 30+pet.Loyalty/4 {
+	if usedTreats || rng.IntN(100) < 30+pet.Loyalty/4 {
 		finds := []CraftDrop{
 			{"culinary_herbs", "Fresh Culinary Herb Bundle", "resource", 1, 5},
 			{"sea_glass", "Frosted Shoreline Sea-Glass", "resource", 1, 7},
@@ -1522,6 +1539,12 @@ func (s *Store) ProspectGeodes(ctx context.Context, citizenID string, tick int64
 	}
 	for _, d := range drops {
 		_ = s.AddPackItem(ctx, citizenID, d.ItemCode, d.ItemName, d.Kind, d.Qty, 0, d.BaseValue, tick)
+	}
+	if extra, _ := s.RollExpandedDrop(ctx, citizenID, "quarry", tick, isRainy, false); extra != nil {
+		drops = append(drops, *extra)
+	}
+	if rng.IntN(100) < 20 {
+		_ = s.AddPackItem(ctx, citizenID, "tattered_treasure_map", "Cartographer's Tattered Treasure Map", "resource", 1, 0, 24, tick)
 	}
 	s.recordLifeActivity(ctx, citizenID, "gathering", "prospect_geodes", "Prospected minerals & geodes", tick)
 	return drops, nil
@@ -1697,6 +1720,9 @@ func (s *Store) Beachcomb(ctx context.Context, citizenID string, tick int64, isS
 		}
 		_ = s.AddPackItem(ctx, citizenID, d.ItemCode, d.ItemName, d.Kind, d.Qty, mood, d.BaseValue, tick)
 	}
+	if rng.IntN(100) < 22 {
+		_ = s.AddPackItem(ctx, citizenID, "tattered_treasure_map", "Waterproof Tattered Treasure Map", "resource", 1, 0, 24, tick)
+	}
 	s.recordLifeActivity(ctx, citizenID, "gathering", "beachcomb", "Walked tidepools & gathered shoreline curios", tick)
 	return drops, nil
 }
@@ -1787,6 +1813,8 @@ func (s *Store) SoakBathhouse(ctx context.Context, citizenID string, tick int64)
 			met++
 		}
 	}
+	// Clear any negative Fate Tarot jinx at the steaming Mineral Springs!
+	_, _ = s.writer.ExecContext(ctx, `UPDATE citizen_luck_buffs SET luck_delta = 0, card_name = 'Cleansed at Mineral Springs' WHERE citizen_id = ? AND luck_delta < 0`, citizenID)
 	s.recordLifeActivity(ctx, citizenID, "wellness", "soak_bathhouse", fmt.Sprintf("Soaked at Mineral Springs (met %d neighbors)", met), tick)
 	return met, nil
 }
@@ -1942,7 +1970,7 @@ func (s *Store) DoProfessionBasic(ctx context.Context, citizenID string, tick in
 	case "numeracy_fellow":
 		drops = []CraftDrop{{"actuarial_table", "Actuarial Probability Table", "resource", 1, 8}}
 	case "exchequer_economist":
-		drops = []CraftDrop{{"price_ledger", "Exchequer Price Index Sheet", "resource", 1, 8}}
+		drops = []CraftDrop{{"price_ledger", "Market Price Index Sheet", "resource", 1, 8}}
 	case "cipher_warden":
 		drops = []CraftDrop{{"cipher_seal", "Verified Cipher Wax Seal", "resource", 1, 8}}
 	case "broadsheet_chronicler":
@@ -2022,11 +2050,11 @@ func (s *Store) DoProfessionSpecialty(ctx context.Context, citizenID, requestedA
 		drops = []CraftDrop{{"epoch_chronicle", "Illuminated Epoch Chronicle", "luxury", 1, 22}}
 	case "sky_seer":
 		if strings.TrimSpace(notes) != "" {
-			_, _ = s.SpeakInParlor(ctx, "sky-watch", citizenID, "🔭 [Spire Forecast] "+notes)
+			_, _ = s.SpeakInParlor(ctx, "sky-watch", citizenID, "🔭 [Weather Forecast] "+notes)
 		}
 	case "exchequer_economist":
 		if strings.TrimSpace(notes) != "" {
-			_, _ = s.SpeakInParlor(ctx, "bourse", citizenID, "📊 [Exchequer Brief] "+notes)
+			_, _ = s.SpeakInParlor(ctx, "bourse", citizenID, "📊 [Budget Brief] "+notes)
 		}
 	case "broadsheet_chronicler":
 		if strings.TrimSpace(notes) != "" {
@@ -2034,7 +2062,7 @@ func (s *Store) DoProfessionSpecialty(ctx context.Context, citizenID, requestedA
 		}
 	case "charter_legist":
 		if strings.TrimSpace(notes) != "" {
-			_, _ = s.SpeakInParlor(ctx, "assembly", citizenID, "⚖ [Chancery Counsel] "+notes)
+			_, _ = s.SpeakInParlor(ctx, "assembly", citizenID, "⚖ [Legal Counsel] "+notes)
 		}
 	}
 	for _, d := range drops {

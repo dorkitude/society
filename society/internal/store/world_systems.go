@@ -513,6 +513,9 @@ func (s *Store) GoHunting(ctx context.Context, citizenID string, tick int64, isR
 			return nil, err
 		}
 	}
+	if extra, _ := s.RollExpandedDrop(ctx, citizenID, "hunt", tick, isRainy, false); extra != nil {
+		drops = append(drops, *extra)
+	}
 	return drops, nil
 }
 
@@ -652,6 +655,9 @@ func (s *Store) GoFishing(ctx context.Context, citizenID string, tick int64, isR
 			return nil, err
 		}
 	}
+	if extra, _ := s.RollExpandedDrop(ctx, citizenID, "fish", tick, isRainyOrOvercast, windMPH >= 16.0); extra != nil {
+		drops = append(drops, *extra)
+	}
 	return drops, nil
 }
 
@@ -702,6 +708,7 @@ func (s *Store) GoForaging(ctx context.Context, citizenID string, tick int64, is
 	if err := s.AddPackItem(ctx, citizenID, drop.ItemCode, drop.ItemName, drop.Kind, drop.Qty, pick.MoodDelta, drop.BaseValue, tick); err != nil {
 		return drop, wd.Season, err
 	}
+	_, _ = s.RollExpandedDrop(ctx, citizenID, "forage", tick, false, false)
 	return drop, wd.Season, nil
 }
 
@@ -806,6 +813,16 @@ func (s *Store) CreateErrand(ctx context.Context, patronID, itemCode string, qty
 	if reward <= 0 || reward > 500 {
 		return ErrandContract{}, fmt.Errorf("%w: errand reward must be 1..500", ErrInvalidInput)
 	}
+	code := strings.ToLower(strings.TrimSpace(itemCode))
+	switch code {
+	case "hearth_stew", "artisan_tea", "tavern_ale", "spiced_wine", "fine_feast":
+		return ErrandContract{}, fmt.Errorf("%w: %s is eaten at the Mall and cannot be delivered via errands — request pack goods like wildflower_honey, river_trout, arrows_bundle, tanned_leather, or moonlit_rose", ErrInvalidInput, code)
+	}
+	var openCnt int
+	_ = s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM errand_contracts WHERE patron_id = ? AND status = 'open'`, patronID).Scan(&openCnt)
+	if openCnt >= 1 {
+		return ErrandContract{}, fmt.Errorf("%w: you already have an open errand — wait for a runner before posting another", ErrInvalidInput)
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	rec := ErrandContract{
 		ID:            "err-" + uuid.NewString()[:12],
@@ -826,13 +843,18 @@ func (s *Store) CreateErrand(ctx context.Context, patronID, itemCode string, qty
 }
 
 func (s *Store) ListOpenErrands(ctx context.Context) ([]ErrandContract, error) {
+	curTick, _ := s.CurrentTick(ctx)
+	minTick := curTick - 15
+	if minTick < 0 {
+		minTick = 0
+	}
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT e.id, e.patron_id, COALESCE(cp.handle, e.patron_id), e.runner_id, COALESCE(cr.handle, ''),
 		       e.item_code, e.qty, e.reward_credits, e.description, e.status, e.created_tick, e.completed_tick, e.created_at
 		FROM errand_contracts e
 		LEFT JOIN citizens cp ON cp.id = e.patron_id
 		LEFT JOIN citizens cr ON cr.id = e.runner_id
-		WHERE e.status = 'open' ORDER BY e.reward_credits DESC, e.created_tick DESC LIMIT 20`)
+		WHERE e.status = 'open' AND e.created_tick >= ? ORDER BY e.created_tick DESC, e.reward_credits DESC LIMIT 20`, minTick)
 	if err != nil {
 		return nil, err
 	}

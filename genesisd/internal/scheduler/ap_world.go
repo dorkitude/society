@@ -32,6 +32,17 @@ type daySession struct {
 	usedBasicProfession bool // 1 FREE (0 AP) Basic Profession action per turn!
 	peerReviewedToday   bool
 	wroteDiaryToday     bool
+	tippedTroupeToday   bool
+	visitedCafeToday    bool
+	visitedMuseumToday  bool
+	attendedMemoirToday bool
+	didWeatherRitual    bool
+	votedTourneyToday   bool
+	cheeredRegattaToday bool
+	registeredStarToday bool
+	boughtAlmanacToday  bool
+	hostedPavilionTea   bool
+	didLuxuryPatronage  bool
 	chatSentToday       int
 	cloudCoverPct       int
 	weather             dayWeatherCtx
@@ -69,6 +80,61 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 	case "write_diary":
 		// Evening diary reflection is 0 AP (free once per Day!) to strongly reward candid journaling!
 		return 0, func() { sess.wroteDiaryToday = true }
+	case "tip_troupe":
+		if !sess.tippedTroupeToday {
+			return 0, func() { sess.tippedTroupeToday = true }
+		}
+		return 1, nil
+	case "visit_cafe_stall":
+		if !sess.visitedCafeToday {
+			return 0, func() { sess.visitedCafeToday = true }
+		}
+		return 1, nil
+	case "visit_museum":
+		if !sess.visitedMuseumToday {
+			return 0, func() { sess.visitedMuseumToday = true }
+		}
+		return 1, nil
+	case "attend_memoir_reading":
+		if !sess.attendedMemoirToday {
+			return 0, func() { sess.attendedMemoirToday = true }
+		}
+		return 1, nil
+	case "seasonal_weather_ritual":
+		if !sess.didWeatherRitual {
+			return 0, func() { sess.didWeatherRitual = true }
+		}
+		return 1, nil
+	case "vote_guild_tournament":
+		if !sess.votedTourneyToday {
+			return 0, func() { sess.votedTourneyToday = true }
+		}
+		return 1, nil
+	case "cheer_regatta":
+		if !sess.cheeredRegattaToday {
+			return 0, func() { sess.cheeredRegattaToday = true }
+		}
+		return 1, nil
+	case "register_j2000_star":
+		if !sess.registeredStarToday {
+			return 0, func() { sess.registeredStarToday = true }
+		}
+		return 1, nil
+	case "buy_almanac":
+		if !sess.boughtAlmanacToday {
+			return 0, func() { sess.boughtAlmanacToday = true }
+		}
+		return 1, nil
+	case "host_pavilion_tea":
+		if !sess.hostedPavilionTea {
+			return 0, func() { sess.hostedPavilionTea = true }
+		}
+		return 1, nil
+	case "charter_balloon_ride", "build_estate_folly", "sponsor_sanctuary", "found_dynasty_endowment":
+		if !sess.didLuxuryPatronage {
+			return 0, func() { sess.didLuxuryPatronage = true }
+		}
+		return 1, nil
 	case "chat_post", "post_parlor", "send_chat", "parlor_message":
 		// Public chat room messages cost 0 AP (up to 10 free messages per turn!)
 		return 0, func() { sess.chatSentToday++ }
@@ -83,9 +149,9 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 		}
 		return 1, nil
 
-	// Travel-once Mall District (Shops + Apothecary + Boutique + Tool Depot + Thrift Store + Smithy = 1 AP once, 0 AP extra!)
+	// Travel-once Mall District (Shops + Apothecary + Boutique + Tool Depot + Thrift Store + Smithy + Refinement Anvil + Vault Auctions = 1 AP once, 0 AP extra!)
 	case "buy_shop", "dine", "eat", "feast", "buy_item", "buy_potion", "rent_tool", "book_tool",
-		"sell_thrift", "sell_to_ship", "rummage_thrift", "crack_geode":
+		"sell_thrift", "sell_to_ship", "rummage_thrift", "crack_geode", "refine_quality", "bid_mystery_locker", "redeem_collector_set":
 		if sess.visitedNPCShop {
 			return 0, nil
 		}
@@ -96,29 +162,44 @@ func actionAPCost(act CitizenAction, sess *daySession) (cost int, markVenue func
 		}
 		return 1, func() { sess.visitedMarket = true }
 
-	// 1 AP quick civic, social, Stardew homestead, romance, gifting, wellness & journal actions
+	// 1 AP quick civic, social, Stardew homestead, romance, gifting, wellness, errands & journal actions
 	case "send_dm", "pay_citizen", "org_transfer", "set_opinion", "endorse_argument",
 		"read_charter", "read_bill", "search_archives", "rag_search",
 		"update_journal", "update_worldview", "update_working_memory",
-		"set_land_terms", "lease_land", "buy_land", "post_errand", "attend_party",
+		"set_land_terms", "evict_tenant", "lease_land", "buy_land", "post_errand", "run_errand", "attend_party",
 		"skin_game", "buy_ad", "crowdfund_bill", "request_extension", "withdraw_bill",
 		"open_channel", "open_parlor", "moderate_channel", "moderate_parlor",
-		"cook_meal", "tend_garden", "tend_apiary", "tend_animals", "bond_pet", "give_gift",
+		"open_backroom", "invite_backroom", "propose_compact", "create_compact", "sign_compact",
+		"publish_pamphlet", "post_bounty", "claim_bounty",
+		"offer_barter", "accept_barter", "host_auction", "bid_auction",
+		"craft_item", "buy_ship_import", "underwrite_policy", "buy_policy",
+		"cook_meal", "brew_artisan", "tend_garden", "tend_apiary", "tend_animals", "bond_pet", "give_gift",
+		"prospect_geodes", "beachcomb", "upcycle_decor", "perform_arts",
 		"donate_bundle", "cultivate_fungi", "tap_orchard", "soak_bathhouse", "enter_festival",
-		"bury_capsule", "court_citizen":
+		"bury_capsule", "court_citizen", "open_lockbox", "draw_fate_tarot",
+		"follow_treasure_map", "harvest_starfall",
+		"contribute_world_project", "contribute_potluck", "enroll_secret_gift",
+		"enter_pet_show", "cheer_pet_show", "host_pet_playdate",
+		"perform_troupe_show", "open_cafe_stall",
+		"crossbreed_botanicals", "charter_caravan", "join_caravan", "loan_museum_relic",
+		"post_commission", "fulfill_commission", "forge_dynasty_heirloom",
+		"celebrate_coming_of_age", "pen_elder_memoir", "log_field_specimen",
+		"tend_community_garden", "throw_block_party", "enter_guild_tournament",
+		"enter_river_regatta", "publish_almanac":
 		return 1, nil
 
-	// 2 AP craft, labor, gathering, Stardew workshops, dates, mentorship, errands, Thinking Rooms & profession specialties
+	// 2 AP craft, labor, gathering, Stardew workshops, dates, mentorship, Thinking Rooms, Dredging & profession specialties
 	case "post_argument", "enter_thinking_room", "thinking_room", "propose_challenge", "review_scroll", "create_listing", "buy_listing",
 		"craft_arrows", "go_hunting", "tan_leather", "craft_garment", "go_fishing", "go_foraging",
 		"labor_shift", "farm_harvest", "stargaze", "hangout", "hire_architect",
 		"joint_research", "cosponsor_bill", "pitch_investment", "invest_venture", "leak_missive",
+		"investigate_citizen", "leak_backroom", "upgrade_parcel",
 		"consult_great_library", "library_research", "brave_search",
 		"open_prediction_market", "place_bet", "resolve_market",
 		"house_grant", "improve_household", "propose_org_action", "debate_org_proposal", "decide_org_proposal",
-		"run_errand", "brew_artisan", "prospect_geodes", "restore_relic", "craft_keepsake",
-		"upcycle_decor", "beachcomb", "perform_arts", "host_salon", "mentor_apprentice",
+		"restore_relic", "craft_keepsake", "host_salon", "mentor_apprentice",
 		"romantic_date", "propose_partnership",
+		"dredge_river",
 		"profession_specialty", "graft_orchard", "forage_rare_spores", "dive_river_pearls",
 		"track_trophy_game", "craft_luxury_satchel", "architectural_masterplan", "chart_constellation",
 		"issue_sky_forecast", "distill_reagent", "actuarial_audit", "publish_fiscal_brief",
@@ -805,7 +886,790 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		}, nil)
 		return true, err == nil, err
 
-	// --- PG Romance, Partnership & Asexual Cradle-Wizard Reproduction ---
+	// --- Expansion Pack #2: Treasure Maps, Dredging, Starfall, Collector Sets, Starlight Refinement, Fate Tarot & Mystery Lockers ---
+	case "follow_treasure_map":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/treasure-map/follow", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "dredge_river":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 10, "RIVER_DREDGE_WINCH_FEE", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/dredge", map[string]any{"citizen_id": c.ID}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 10, "RIVER_DREDGE_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "open_lockbox":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/lockbox/open", map[string]any{"citizen_id": c.ID}, nil)
+		return true, err == nil, err
+
+	case "harvest_starfall":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/starfall", map[string]any{"citizen_id": c.ID, "is_clear": sess.weather.isClearDay}, nil)
+		return true, err == nil, err
+
+	case "redeem_collector_set":
+		var out struct {
+			BountyCredits int64 `json:"bounty_credits"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/curio/redeem", map[string]any{
+			"citizen_id":  c.ID,
+			"series_code": act.SeriesCode,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.BountyCredits > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.BountyCredits, "COLLECTOR_SET_BOUNTY", tick, "")
+		}
+		return true, true, nil
+
+	case "refine_quality":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 18, "STARLIGHT_ANVIL_FEE", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/refine", map[string]any{
+			"citizen_id": c.ID,
+			"item_code":  act.ItemCode,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 18, "STARLIGHT_ANVIL_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "draw_fate_tarot":
+		var out struct {
+			BonusCoin int64 `json:"bonus_coin"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/tarot", map[string]any{"citizen_id": c.ID}, &out); err != nil {
+			return true, false, err
+		}
+		if out.BonusCoin > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountPortTrade, ledger.CitizenAccount(c.ID), out.BonusCoin, "FATE_TAROT_WHEEL_COIN", tick, fmt.Sprintf("tarot-coin:%s:%d", c.ID, tick))
+		}
+		return true, true, nil
+
+	case "bid_mystery_locker":
+		lid := strings.TrimSpace(act.LockerID)
+		if lid == "" || act.Amount <= 0 || act.Amount > 500 {
+			return true, false, ledger.ErrInvalidAmount
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, act.Amount, "LOCKER_BID_ESCROW:"+lid, tick, ""); err != nil {
+			return true, false, err
+		}
+		var out struct {
+			PrevBidder string `json:"prev_bidder"`
+			PrevBid    int64  `json:"prev_bid"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/loot/lockers/"+url.PathEscape(lid)+"/bid", map[string]any{
+			"bidder_id": c.ID,
+			"amount":    act.Amount,
+		}, &out); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), act.Amount, "LOCKER_BID_REFUND:"+lid, tick, "")
+			}
+			return true, false, err
+		}
+		// Immediately refund the outbid previous bidder from Escrow!
+		if out.PrevBidder != "" && out.PrevBid > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(out.PrevBidder), out.PrevBid, "LOCKER_OUTBID_REFUND:"+lid, tick, "")
+		}
+		return true, true, nil
+
+	// --- Expansion Pack #3: Civic Wonders, Potluck, Secret Gift, Pet Show, Playdates, Street Troupe & Cozy Cafes ---
+	case "contribute_world_project":
+		amt := act.Amount
+		if amt < 0 {
+			amt = 0
+		}
+		if amt > 250 {
+			amt = 250
+		}
+		if amt > 0 {
+			if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, amt, "WORLD_PROJECT_CONTRIB", tick, ""); err != nil {
+				return true, false, err
+			}
+		}
+		var out struct {
+			Payouts []struct {
+				CitizenID string `json:"citizen_id"`
+				Amount    int64  `json:"amount"`
+				Reason    string `json:"reason"`
+				IdemKey   string `json:"idem_key"`
+			} `json:"payouts"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/project/contribute", map[string]any{
+			"citizen_id": c.ID,
+			"amount":     amt,
+			"item_code":  act.ItemCode,
+		}, &out); err != nil {
+			if amt > 0 && isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), amt, "WORLD_PROJECT_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		for _, p := range out.Payouts {
+			if p.CitizenID != "" && p.Amount > 0 {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(p.CitizenID), p.Amount, p.Reason, tick, p.IdemKey)
+			}
+		}
+		return true, true, nil
+
+	case "contribute_potluck":
+		paidBroth := false
+		if strings.TrimSpace(act.ItemCode) == "" && act.Amount >= 12 {
+			if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 12, "POTLUCK_BROTH_FEE", tick, ""); err == nil {
+				paidBroth = true
+			}
+		}
+		var out struct {
+			Payouts []struct {
+				CitizenID string `json:"citizen_id"`
+				Amount    int64  `json:"amount"`
+				Reason    string `json:"reason"`
+				IdemKey   string `json:"idem_key"`
+			} `json:"payouts"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/potluck/contribute", map[string]any{
+			"citizen_id": c.ID,
+			"item_code":  act.ItemCode,
+			"paid_broth": paidBroth,
+		}, &out); err != nil {
+			if paidBroth && isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 12, "POTLUCK_BROTH_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		for _, p := range out.Payouts {
+			if p.CitizenID != "" && p.Amount > 0 {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(p.CitizenID), p.Amount, p.Reason, tick, p.IdemKey)
+			}
+		}
+		return true, true, nil
+
+	case "enroll_secret_gift":
+		paidParcel := false
+		if strings.TrimSpace(act.ItemCode) == "" {
+			if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 15, "SECRET_GIFT_PARCEL", tick, ""); err == nil {
+				paidParcel = true
+			}
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/secret-gift/enroll", map[string]any{
+			"citizen_id":  c.ID,
+			"item_code":   act.ItemCode,
+			"paid_parcel": paidParcel,
+		}, nil); err != nil {
+			if paidParcel && isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 15, "SECRET_GIFT_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "enter_pet_show":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 15, "PET_SHOW_ENTRY", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/pet-show/enter", map[string]any{
+			"citizen_id": c.ID,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 15, "PET_SHOW_ENTRY_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "cheer_pet_show":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/pet-show/cheer", map[string]any{
+			"citizen_id": c.ID,
+			"entry_id":   act.EntryID,
+		}, nil)
+		return true, err == nil, err
+
+	case "host_pet_playdate":
+		guest := strings.TrimSpace(act.PartnerID)
+		if guest == "" {
+			guest = strings.TrimSpace(act.RecipientID)
+		}
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/pet-playdate", map[string]any{
+			"citizen_id": c.ID,
+			"guest_id":   guest,
+		}, nil)
+		return true, err == nil, err
+
+	case "perform_troupe_show":
+		var out struct {
+			Stipend int64 `json:"stipend"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/troupe/perform", map[string]any{
+			"citizen_id": c.ID,
+			"art_form":   act.ArtForm,
+			"title":      act.Title,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.Stipend > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), out.Stipend, "TROUPE_ARTS_STIPEND", tick, fmt.Sprintf("troupe:%s:%d", c.ID, tick))
+		}
+		return true, true, nil
+
+	case "tip_troupe":
+		amt := act.Amount
+		if amt < 5 {
+			amt = 10
+		}
+		if amt > 40 {
+			amt = 40
+		}
+		target := strings.TrimSpace(act.RecipientID)
+		if target == "" {
+			target = strings.TrimSpace(act.PartnerID)
+		}
+		var tgt struct {
+			PerformerID string `json:"performer_id"`
+			Title       string `json:"title"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/troupe/tip-target", map[string]any{
+			"patron_id": c.ID,
+			"target_id": target,
+		}, &tgt); err != nil {
+			return true, false, err
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.CitizenAccount(tgt.PerformerID), amt, "TROUPE_PATRON_TIP", tick, ""); err != nil {
+			return true, false, err
+		}
+		_ = r.callSociety(ctx, http.MethodPost, "/api/v1/social/troupe/tip-record", map[string]any{
+			"patron_id":    c.ID,
+			"performer_id": tgt.PerformerID,
+			"title":        tgt.Title,
+			"amount":       amt,
+		}, nil)
+		return true, true, nil
+
+	case "open_cafe_stall":
+		price := act.UnitPrice
+		if price <= 0 {
+			price = act.Amount
+		}
+		var out struct {
+			HasPermit bool `json:"has_permit"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/cafe/open", map[string]any{
+			"citizen_id": c.ID,
+			"cafe_name":  act.CafeName,
+			"specialty":  act.FoodName,
+			"item_code":  act.ItemCode,
+			"price":      price,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		// Zero upfront stall fee + instant Ł10 Bakers' Guild freshness grant + warm pastry! (bakery_permit boosts to 8 servings!)
+		_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 10, "BAKERS_GUILD_FRESHNESS_GRANT", tick, fmt.Sprintf("cafe-grant:%s:%d", c.ID, tick))
+		return true, true, nil
+
+	case "visit_cafe_stall":
+		var picked struct {
+			Cafe struct {
+				ID          string `json:"id"`
+				OwnerID     string `json:"owner_id"`
+				PriceLumens int64  `json:"price_lumens"`
+			} `json:"cafe"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/cafe/pick", map[string]any{
+			"visitor_id": c.ID,
+			"cafe_id":    act.CafeID,
+		}, &picked); err != nil {
+			return true, false, err
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.CitizenAccount(picked.Cafe.OwnerID), picked.Cafe.PriceLumens, "CAFE_PASTRY_PURCHASE:"+picked.Cafe.ID, tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/social/cafe/visit-record", map[string]any{
+			"cafe_id":    picked.Cafe.ID,
+			"visitor_id": c.ID,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.CitizenAccount(picked.Cafe.OwnerID), ledger.CitizenAccount(c.ID), picked.Cafe.PriceLumens, "CAFE_SOLDOUT_REFUND:"+picked.Cafe.ID, tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	// --- Expansion Pack #4: Botanical Hybridization, Discovery Caravans, Heritage Museum, Commissions & Dynasty Legacies ---
+	case "crossbreed_botanicals":
+		var out struct {
+			UsedKit bool  `json:"used_kit"`
+			Bounty  int64 `json:"bounty"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/botanical/crossbreed", map[string]any{
+			"citizen_id": c.ID,
+			"parent_a":   act.ItemCode,
+			"parent_b":   act.GiftCode,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.Bounty > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), out.Bounty, "BOTANICAL_FIRST_DISCOVERY", tick, "")
+		}
+		return true, true, nil
+
+	case "charter_caravan":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 65, "CARAVAN_CHARTER_FEE", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/caravan/charter", map[string]any{
+			"citizen_id": c.ID,
+			"route_code": act.RouteCode,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 65, "CARAVAN_CHARTER_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "join_caravan":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/caravan/join", map[string]any{
+			"citizen_id": c.ID,
+			"caravan_id": act.CaravanID,
+			"role":       act.RoleCode,
+		}, nil)
+		return true, err == nil, err
+
+	case "loan_museum_relic":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/museum/loan", map[string]any{
+			"citizen_id": c.ID,
+			"item_code":  act.ItemCode,
+			"wing_code":  act.WingCode,
+		}, nil)
+		return true, err == nil, err
+
+	case "visit_museum":
+		var picked struct {
+			Exhibit struct {
+				ID       string `json:"id"`
+				LenderID string `json:"lender_id"`
+			} `json:"exhibit"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/museum/pick", map[string]any{
+			"visitor_id": c.ID,
+		}, &picked); err != nil {
+			return true, false, err
+		}
+		// Ł10 Museum Ticket: Ł6 Treasury upkeep + Ł4 direct royalty to the citizen lender!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 6, "MUSEUM_TICKET_UPKEEP:"+picked.Exhibit.ID, tick, ""); err != nil {
+			return true, false, err
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.CitizenAccount(picked.Exhibit.LenderID), 4, "MUSEUM_EXHIBIT_ROYALTY:"+picked.Exhibit.ID, tick, ""); err != nil {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 6, "MUSEUM_TICKET_REFUND", tick, "")
+			return true, false, err
+		}
+		_ = r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/museum/visit-record", map[string]any{
+			"exhibit_id": picked.Exhibit.ID,
+			"visitor_id": c.ID,
+		}, nil)
+		return true, true, nil
+
+	case "post_commission":
+		bounty := act.Amount
+		if bounty < 30 {
+			bounty = 50
+		}
+		if bounty > 200 {
+			bounty = 200
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, bounty, "ARTISAN_COMMISSION_ESCROW", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/commission/post", map[string]any{
+			"citizen_id": c.ID,
+			"category":   act.Category,
+			"title":      act.Title,
+			"bounty":     bounty,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), bounty, "ARTISAN_COMMISSION_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "fulfill_commission":
+		var out struct {
+			ArtisanPay int64 `json:"artisan_pay"`
+			GuildFee   int64 `json:"guild_fee"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/commission/fulfill", map[string]any{
+			"citizen_id":    c.ID,
+			"commission_id": act.CommissionID,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.ArtisanPay > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), out.ArtisanPay, "ARTISAN_COMMISSION_PAY", tick, "")
+		}
+		if out.GuildFee > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.AccountTreasury, out.GuildFee, "ARTISAN_COMMISSION_FEE", tick, "")
+		}
+		return true, true, nil
+
+	case "forge_dynasty_heirloom":
+		var quote struct {
+			NextTier int   `json:"next_tier"`
+			Cost     int64 `json:"cost"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/heirloom/quote", map[string]any{"citizen_id": c.ID}, &quote); err != nil {
+			return true, false, err
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, quote.Cost, fmt.Sprintf("DYNASTY_HEIRLOOM_T%d", quote.NextTier), tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/heirloom/forge", map[string]any{
+			"citizen_id":    c.ID,
+			"family_crest":  act.Topic,
+			"heirloom_name": act.Title,
+			"cost":          quote.Cost,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), quote.Cost, "DYNASTY_HEIRLOOM_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "found_dynasty_endowment":
+		amt := act.Amount
+		if amt < 150 {
+			amt = 180
+		}
+		if amt > 500 {
+			amt = 500
+		}
+		// Escrow full endowment up front so insufficient funds fail atomically before state write!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, amt, "DYNASTY_ENDOWMENT_ESCROW", tick, ""); err != nil {
+			return true, false, err
+		}
+		var out struct {
+			Payouts []struct {
+				CitizenID string `json:"citizen_id"`
+				Amount    int64  `json:"amount"`
+				Reason    string `json:"reason"`
+				IdemKey   string `json:"idem_key"`
+			} `json:"payouts"`
+			CivicSink int64 `json:"civic_sink"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/heritage/endowment/found", map[string]any{
+			"citizen_id": c.ID,
+			"name":       act.Title,
+			"focus":      act.Category,
+			"amount":     amt,
+		}, &out); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), amt, "DYNASTY_ENDOWMENT_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		for _, p := range out.Payouts {
+			if p.CitizenID != "" && p.Amount > 0 {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(p.CitizenID), p.Amount, p.Reason, tick, p.IdemKey)
+			}
+		}
+		if out.CivicSink > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.AccountTreasury, out.CivicSink, "DYNASTY_ENDOWMENT_UPKEEP", tick, "")
+		}
+		return true, true, nil
+
+	// --- Expansion Pack #5: Coming-of-Age Rites, Elder Memoirs, Naturalist Field-Guides, Weather Rituals, Block Parties & Guild Tournaments ---
+	case "celebrate_coming_of_age":
+		var out struct {
+			YouthID       string `json:"youth_id"`
+			TreasuryGrant int64  `json:"treasury_grant"`
+			SponsorGift   int64  `json:"sponsor_gift"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/coming-of-age", map[string]any{
+			"citizen_id": c.ID,
+			"oath_trait": act.Title,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.TreasuryGrant > 0 && out.YouthID != "" {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(out.YouthID), out.TreasuryGrant, "COMING_OF_AGE_LAUNCH_GRANT", tick, "coa-grant:"+out.YouthID)
+		}
+		if out.SponsorGift > 0 && out.YouthID != "" && out.YouthID != c.ID {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.CitizenAccount(c.ID), ledger.CitizenAccount(out.YouthID), out.SponsorGift, "COMING_OF_AGE_SPONSOR_BLESSING", tick, "")
+		}
+		return true, true, nil
+
+	case "pen_elder_memoir":
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/memoir/pen", map[string]any{
+			"citizen_id": c.ID,
+			"title":      act.Title,
+			"excerpt":    act.Body,
+		}, nil); err != nil {
+			return true, false, err
+		}
+		_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 25, "ELDER_MEMOIR_ARCHIVE_HONORARIUM", tick, fmt.Sprintf("memoir:%s:%d", c.ID, tick))
+		return true, true, nil
+
+	case "attend_memoir_reading":
+		var m struct {
+			ID       string `json:"id"`
+			AuthorID string `json:"author_id"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/memoir/attend", map[string]any{
+			"citizen_id": c.ID,
+		}, &m); err != nil {
+			return true, false, err
+		}
+		if m.AuthorID != "" {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(m.AuthorID), 2, "MEMOIR_LISTENER_ROYALTY:"+m.ID, tick, "")
+		}
+		return true, true, nil
+
+	case "log_field_specimen":
+		var out struct {
+			Grant int64 `json:"grant"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/field-guide/log", map[string]any{
+			"citizen_id": c.ID,
+			"book":       act.Category,
+			"is_rainy":   sess.weather.isRainy,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.Grant > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), out.Grant, "NATURALIST_FIELD_GRANT", tick, "")
+		}
+		return true, true, nil
+
+	case "seasonal_weather_ritual":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 10, "SEASONAL_WEATHER_RITUAL_FEE", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/weather-ritual", map[string]any{
+			"citizen_id": c.ID,
+			"is_rainy":   sess.weather.isRainy || sess.weather.isOvercast,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 10, "SEASONAL_WEATHER_RITUAL_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "tend_community_garden":
+		var out struct {
+			Stipend int64 `json:"stipend"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/garden/tend", map[string]any{
+			"citizen_id": c.ID,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if out.Stipend > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), out.Stipend, "COMMUNITY_GARDEN_STIPEND", tick, fmt.Sprintf("cgarden:%s:%d", c.ID, tick))
+		}
+		return true, true, nil
+
+	case "throw_block_party":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 40, "BLOCK_PARTY_HOST_POT", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/block-party/throw", map[string]any{
+			"citizen_id": c.ID,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 40, "BLOCK_PARTY_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "enter_guild_tournament":
+		var out struct {
+			IsApprentice bool  `json:"is_apprentice"`
+			Stipend      int64 `json:"stipend"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/tournament/enter", map[string]any{
+			"citizen_id": c.ID,
+			"work_title": act.Title,
+		}, &out); err != nil {
+			return true, false, err
+		}
+		if !out.IsApprentice {
+			// Ł10 entry fee for adult division (FREE for Gen-2 apprentices!)
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 10, "GUILD_TOURNAMENT_ENTRY", tick, "")
+		}
+		if out.Stipend > 0 {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), out.Stipend, "GUILD_TOURNAMENT_STIPEND", tick, "")
+		}
+		return true, true, nil
+
+	case "vote_guild_tournament":
+		// 0 AP social People's Choice vote — pure friendship & cultural joy (no free cash mint!)
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/festival/tournament/vote", map[string]any{
+			"citizen_id": c.ID,
+			"entry_id":   act.EntryID,
+		}, nil)
+		return true, err == nil, err
+
+	// --- Expansion Pack #6: Hot-Air Balloons, Solis Regattas, Real J2000 Star Registry, Sanctuary, Illustrated Almanac & Estate Tea Pavilions ---
+	case "charter_balloon_ride":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 80, "BALLOON_VOYAGE_CHARTER", tick, ""); err != nil {
+			return true, false, err
+		}
+		pid := strings.TrimSpace(act.PartnerID)
+		if pid == "" {
+			pid = strings.TrimSpace(act.CompanionID)
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/balloon/charter", map[string]any{
+			"citizen_id":   c.ID,
+			"passenger_id": pid,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 80, "BALLOON_VOYAGE_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "enter_river_regatta":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 35, "RIVER_REGATTA_ENTRY", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/regatta/enter", map[string]any{
+			"citizen_id": c.ID,
+			"boat_name":  act.Title,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 35, "RIVER_REGATTA_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "cheer_regatta":
+		err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/regatta/cheer", map[string]any{
+			"citizen_id": c.ID,
+			"entry_id":   act.EntryID,
+		}, nil)
+		return true, err == nil, err
+
+	case "register_j2000_star":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 140, "J2000_STAR_DEED", tick, ""); err != nil {
+			return true, false, err
+		}
+		hon := strings.TrimSpace(act.PartnerID)
+		if hon == "" {
+			hon = strings.TrimSpace(act.RecipientID)
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/star/register", map[string]any{
+			"citizen_id": c.ID,
+			"honoree_id": hon,
+			"dedication": act.Title,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 140, "J2000_STAR_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "sponsor_sanctuary":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 45, "WILDLIFE_SANCTUARY_NEST", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/sanctuary/sponsor", map[string]any{
+			"citizen_id": c.ID,
+			"species":    act.Species,
+			"nickname":   act.PetName,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 45, "WILDLIFE_SANCTUARY_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "publish_almanac":
+		var out struct {
+			HasPress bool `json:"has_press"`
+		}
+		// Charge base Ł60 up front; refund Ł30 if citizen owns brass_printing_press!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 60, "ALMANAC_PRINT_RUN", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/almanac/publish", map[string]any{
+			"citizen_id": c.ID,
+			"title":      act.Title,
+			"topic":      act.Topic,
+		}, &out); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 60, "ALMANAC_PRINT_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		if out.HasPress {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 30, "BRASS_PRESS_DISCOUNT", tick, "")
+		}
+		return true, true, nil
+
+	case "buy_almanac":
+		var picked struct {
+			Edition struct {
+				ID       string `json:"id"`
+				AuthorID string `json:"author_id"`
+			} `json:"edition"`
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/almanac/pick", map[string]any{"buyer_id": c.ID}, &picked); err != nil {
+			return true, false, err
+		}
+		// Ł18 copy: Ł12 burns to Treasury press upkeep + Ł6 direct royalty to citizen author!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 12, "ALMANAC_PRESS_UPKEEP:"+picked.Edition.ID, tick, ""); err != nil {
+			return true, false, err
+		}
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.CitizenAccount(picked.Edition.AuthorID), 6, "ALMANAC_AUTHOR_ROYALTY:"+picked.Edition.ID, tick, ""); err != nil {
+			_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 12, "ALMANAC_BUY_REFUND", tick, "")
+			return true, false, err
+		}
+		_ = r.callSociety(ctx, http.MethodPost, "/api/v1/grand/almanac/buy-record", map[string]any{
+			"edition_id": picked.Edition.ID,
+			"buyer_id":   c.ID,
+		}, nil)
+		return true, true, nil
+
+	case "build_estate_folly":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 220, "ESTATE_FOLLY_CONSTRUCTION", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/folly/build", map[string]any{
+			"citizen_id": c.ID,
+			"style":      act.Category,
+			"name":       act.Title,
+		}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 220, "ESTATE_FOLLY_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
+
+	case "host_pavilion_tea":
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountTreasury, 30, "PAVILION_TEA_HAMPER", tick, ""); err != nil {
+			return true, false, err
+		}
+		if err := r.callSociety(ctx, http.MethodPost, "/api/v1/grand/folly/tea", map[string]any{"citizen_id": c.ID}, nil); err != nil {
+			if isDefinitiveRejection(err) {
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountTreasury, ledger.CitizenAccount(c.ID), 30, "PAVILION_TEA_REFUND", tick, "")
+			}
+			return true, false, err
+		}
+		return true, true, nil
 	case "court_citizen":
 		target := strings.TrimSpace(act.PartnerID)
 		if target == "" {
@@ -861,8 +1725,8 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 		if partner == "" {
 			partner = strings.TrimSpace(act.RecipientID)
 		}
-		// Ł50 upfront escrow: Ł10 to Treasury (Archmage Veridian weave fee) + Ł40 birth endowment for the newborn!
-		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, 50, "CRADLE_WIZARD_ESCROW", tick, ""); err != nil {
+		// Ł65 upfront escrow: Ł25 to Treasury (Archmage Veridian weave fee) + Ł40 birth endowment for the newborn!
+		if _, err := r.led.Transfer(ctx, ledger.CitizenAccount(c.ID), ledger.AccountEscrow, 65, "CRADLE_WIZARD_ESCROW", tick, ""); err != nil {
 			return true, false, err
 		}
 		var out struct {
@@ -873,12 +1737,12 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 			"parent_b_id": partner,
 		}, &out); err != nil {
 			if isDefinitiveRejection(err) {
-				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), 50, "CRADLE_WIZARD_REFUND", tick, "")
+				_, _ = r.led.Transfer(context.WithoutCancel(ctx), ledger.AccountEscrow, ledger.CitizenAccount(c.ID), 65, "CRADLE_WIZARD_REFUND", tick, "")
 			}
 			return true, false, err
 		}
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.AccountTreasury, 10, "CRADLE_WIZARD_FEE:"+out.ChildID, tick, "wiz-fee-"+out.ChildID)
+		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.AccountTreasury, 25, "CRADLE_WIZARD_FEE:"+out.ChildID, tick, "wiz-fee-"+out.ChildID)
 		_, _ = r.led.Transfer(cleanCtx, ledger.AccountEscrow, ledger.CitizenAccount(out.ChildID), 40, "NEWBORN_BIRTH_ENDOWMENT:"+out.ChildID, tick, "wiz-endow-"+out.ChildID)
 		cancel()
 		return true, true, nil
@@ -1146,6 +2010,9 @@ func (r *Runner) executeWorldAction(ctx context.Context, c privateCitizen, circl
 			return true, false, err
 		}
 		return true, true, nil
+	}
+	if handled, acted, err := r.executeCivicIntrigueAction(ctx, c, act, tick); handled {
+		return true, acted, err
 	}
 	return false, false, nil
 }

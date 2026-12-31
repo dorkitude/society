@@ -170,10 +170,17 @@ func (s *Store) BookToolRental(ctx context.Context, citizenID, toolCode string, 
 	var dup int
 	_ = s.reader.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM tool_rentals
-		WHERE citizen_id = ? AND tool_code = ? AND target_tick = ? AND status IN ('reserved', 'active')`,
-		citizenID, spec.Code, targetTick).Scan(&dup)
+		WHERE citizen_id = ? AND tool_code = ? AND status IN ('reserved', 'active') AND target_tick >= ?`,
+		citizenID, spec.Code, currentTick-3).Scan(&dup)
 	if dup > 0 {
-		return ToolRental{}, fmt.Errorf("%w: you already have a %s booked for Day %d", ErrInvalidInput, spec.Name, targetTick)
+		return ToolRental{}, fmt.Errorf("%w: you already have a %s booked or active — use it first!", ErrInvalidInput, spec.Name)
+	}
+	var totalOpen int
+	_ = s.reader.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM tool_rentals
+		WHERE citizen_id = ? AND status IN ('reserved', 'active')`, citizenID).Scan(&totalOpen)
+	if totalOpen >= 2 {
+		return ToolRental{}, fmt.Errorf("%w: max 2 active/reserved rental tools at a time — use your current rentals first!", ErrInvalidInput)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -207,22 +214,22 @@ func (s *Store) AdvanceToolRentalsForDay(ctx context.Context, currentTick int64)
 		if e1 != nil {
 			return e1
 		}
-		// Past bookings that went unused (weather ruined or citizen missed day) -> status = 'expired'
+		// Past bookings that went unused past their 4-Day pickup window -> status = 'expired'
 		resExp, e2 := tx.ExecContext(ctx, `
 			UPDATE tool_rentals
 			SET status = 'expired',
-			    outcome_note = CASE WHEN outcome_note = '' THEN 'Expired unused at dusk (weather or schedule miss)' ELSE outcome_note END
-			WHERE target_tick < ? AND status IN ('reserved', 'active') AND uses_count = 0`, currentTick)
+			    outcome_note = CASE WHEN outcome_note = '' THEN 'Expired unused after pickup window' ELSE outcome_note END
+			WHERE target_tick + 4 < ? AND status IN ('reserved', 'active') AND uses_count = 0`, currentTick)
 		if e2 != nil {
 			return e2
 		}
 		if n, _ := resExp.RowsAffected(); n > 0 {
 			expired = int(n)
 		}
-		// Today's bookings -> status = 'active'
+		// Bookings whose target_tick has arrived -> status = 'active'
 		resAct, e3 := tx.ExecContext(ctx, `
 			UPDATE tool_rentals SET status = 'active'
-			WHERE target_tick = ? AND status = 'reserved'`, currentTick)
+			WHERE target_tick <= ? AND target_tick + 4 >= ? AND status = 'reserved'`, currentTick, currentTick)
 		if e3 != nil {
 			return e3
 		}
@@ -234,14 +241,14 @@ func (s *Store) AdvanceToolRentalsForDay(ctx context.Context, currentTick int64)
 	return activated, expired, err
 }
 
-// ActiveToolRental returns a citizen's active single-day tool rental for today (target_tick == tick).
+// ActiveToolRental returns a citizen's active tool rental (valid across its 4-Day pickup window).
 func (s *Store) ActiveToolRental(ctx context.Context, citizenID, toolCode string, tick int64) (ToolRental, bool) {
 	var r ToolRental
 	err := s.reader.QueryRowContext(ctx, `
 		SELECT id, citizen_id, tool_code, tool_name, booked_tick, target_tick, lead_days, fee_credits, uses_count, status, outcome_note, created_at
 		FROM tool_rentals
-		WHERE citizen_id = ? AND tool_code = ? AND target_tick = ? AND status IN ('reserved', 'active')
-		LIMIT 1`, citizenID, strings.ToLower(strings.TrimSpace(toolCode)), tick).Scan(
+		WHERE citizen_id = ? AND tool_code = ? AND target_tick <= ? AND target_tick + 4 >= ? AND status IN ('reserved', 'active')
+		ORDER BY target_tick ASC LIMIT 1`, citizenID, strings.ToLower(strings.TrimSpace(toolCode)), tick, tick).Scan(
 		&r.ID, &r.CitizenID, &r.ToolCode, &r.ToolName, &r.BookedTick, &r.TargetTick, &r.LeadDays, &r.FeeCredits, &r.UsesCount, &r.Status, &r.OutcomeNote, &r.CreatedAt)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {

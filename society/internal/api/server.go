@@ -122,6 +122,12 @@ func (s *Server) routes() {
 	s.registerParlorRoutes()
 	s.registerThinkingRoomRoutes()
 	s.registerStardewLifeRoutes()
+	s.registerLootExpansionRoutes()
+	s.registerSocialExpansionRoutes()
+	s.registerHeritageExpansionRoutes()
+	s.registerFestivalExpansionRoutes()
+	s.registerGrandExpansionRoutes()
+	s.registerCivicIntrigueRoutes()
 }
 
 func (s *Server) isGenesisAuth(r *http.Request) bool {

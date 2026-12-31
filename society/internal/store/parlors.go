@@ -26,6 +26,7 @@ type Parlor struct {
 	ExpiresTick   int64  `json:"expires_tick"`
 	Status        string `json:"status"`
 	DissolvedTick int64  `json:"dissolved_tick"`
+	IsPrivate     bool   `json:"is_private,omitempty"`
 	MessageCount  int    `json:"message_count,omitempty"`
 }
 
@@ -91,9 +92,33 @@ CREATE TABLE IF NOT EXISTS parlor_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_parlor_messages_scroll ON parlor_messages(parlor_id, tick, id);
 CREATE INDEX IF NOT EXISTS idx_parlor_messages_recent ON parlor_messages(tick DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS parlor_members (
+	parlor_id   TEXT NOT NULL REFERENCES parlors(id) ON DELETE CASCADE,
+	citizen_id  TEXT NOT NULL REFERENCES citizens(id) ON DELETE RESTRICT,
+	invited_by  TEXT NOT NULL DEFAULT '',
+	joined_tick INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (parlor_id, citizen_id)
+);
 `
 	if _, err := s.writer.ExecContext(ctx, schema); err != nil {
 		return err
+	}
+	// Idempotently add is_private column to parlors for Private Backroom Channels
+	var hasPriv bool
+	if pRows, err := s.writer.QueryContext(ctx, `PRAGMA table_info(parlors)`); err == nil {
+		for pRows.Next() {
+			var cid, notnull, pk int
+			var name, ctype string
+			var dflt sql.NullString
+			if pRows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk) == nil && name == "is_private" {
+				hasPriv = true
+			}
+		}
+		_ = pRows.Close()
+	}
+	if !hasPriv {
+		_, _ = s.writer.ExecContext(ctx, `ALTER TABLE parlors ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`)
 	}
 
 	standing := []struct {
@@ -151,15 +176,16 @@ func parlorActiveCitizenTx(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-const parlorSelect = `SELECT id, name, topic, charter, warden_id, banner, standing, opened_tick, expires_tick, status, dissolved_tick FROM parlors`
+const parlorSelect = `SELECT id, name, topic, charter, warden_id, banner, standing, opened_tick, expires_tick, status, dissolved_tick, COALESCE(is_private, 0) FROM parlors`
 
 type parlorScanner interface{ Scan(...any) error }
 
 func scanParlor(row parlorScanner) (Parlor, error) {
 	var p Parlor
-	var standing int
-	err := row.Scan(&p.ID, &p.Name, &p.Topic, &p.Charter, &p.WardenID, &p.Banner, &standing, &p.OpenedTick, &p.ExpiresTick, &p.Status, &p.DissolvedTick)
+	var standing, isPriv int
+	err := row.Scan(&p.ID, &p.Name, &p.Topic, &p.Charter, &p.WardenID, &p.Banner, &standing, &p.OpenedTick, &p.ExpiresTick, &p.Status, &p.DissolvedTick, &isPriv)
 	p.Standing = standing != 0
+	p.IsPrivate = isPriv != 0
 	return p, err
 }
 
@@ -192,13 +218,14 @@ func parlorWardenOrDeputyTx(ctx context.Context, tx *sql.Tx, p Parlor, citizenID
 	return nil
 }
 
-// ListParlors returns all chat room channels with total message counts.
+// ListParlors returns all public chat room channels with total message counts.
 func (s *Store) ListParlors(ctx context.Context) ([]Parlor, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT p.id, p.name, p.topic, p.charter, p.warden_id, p.banner, p.standing,
-		       p.opened_tick, p.expires_tick, p.status, p.dissolved_tick,
+		       p.opened_tick, p.expires_tick, p.status, p.dissolved_tick, COALESCE(p.is_private, 0),
 		       (SELECT COUNT(*) FROM parlor_messages m WHERE m.parlor_id = p.id) AS msg_cnt
 		FROM parlors p
+		WHERE COALESCE(p.is_private, 0) = 0
 		ORDER BY p.standing DESC, p.status ASC, p.name ASC`)
 	if err != nil {
 		return nil, err
@@ -207,12 +234,13 @@ func (s *Store) ListParlors(ctx context.Context) ([]Parlor, error) {
 	out := make([]Parlor, 0)
 	for rows.Next() {
 		var p Parlor
-		var standing int
+		var standing, isPriv int
 		if err := rows.Scan(&p.ID, &p.Name, &p.Topic, &p.Charter, &p.WardenID, &p.Banner, &standing,
-			&p.OpenedTick, &p.ExpiresTick, &p.Status, &p.DissolvedTick, &p.MessageCount); err != nil {
+			&p.OpenedTick, &p.ExpiresTick, &p.Status, &p.DissolvedTick, &isPriv, &p.MessageCount); err != nil {
 			return nil, err
 		}
 		p.Standing = standing != 0
+		p.IsPrivate = isPriv != 0
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -381,6 +409,13 @@ func (s *Store) SpeakInParlor(ctx context.Context, parlorID, authorID, body stri
 		if err := parlorActiveCitizenTx(ctx, tx, authorID); err != nil {
 			return err
 		}
+		if p.IsPrivate && p.WardenID != authorID {
+			var isMember int
+			_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlor_members WHERE parlor_id=? AND citizen_id=?)`, p.ID, authorID).Scan(&isMember)
+			if isMember == 0 {
+				return fmt.Errorf("%w: %s is a private backroom channel — you must be invited to post", ErrForbidden, p.Name)
+			}
+		}
 		var moderated int
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlor_moderation WHERE parlor_id=? AND target_id=? AND active=1)`, p.ID, authorID).Scan(&moderated); err != nil {
 			return err
@@ -401,9 +436,13 @@ func (s *Store) SpeakInParlor(ctx context.Context, parlorID, authorID, body stri
 		if err != nil {
 			return err
 		}
+		scope := "public"
+		if p.IsPrivate {
+			scope = "private"
+		}
 		_, _ = tx.ExecContext(ctx, `INSERT INTO rag_docs(id, owner_id, scope, doc_type, ref_id, title, content, tags, tick, created_at)
-			VALUES (?, '', 'public', 'parlor_scroll', ?, ?, ?, ?, ?, ?)`,
-			docID, id, "Chat Room "+p.Name, authorID+": "+body, "parlor,chat,"+p.ID, tick, now)
+			VALUES (?, ?, ?, 'parlor_scroll', ?, ?, ?, ?, ?, ?)`,
+			docID, authorID, scope, id, "Chat Room "+p.Name, authorID+": "+body, "parlor,chat,"+p.ID, tick, now)
 
 		// Organically strengthen 1:1 friendships (+2.5 bond) with up to 2 recent speakers in the same channel!
 		pRows, perr := tx.QueryContext(ctx, `
@@ -475,7 +514,7 @@ func (s *Store) ListParlorMessages(ctx context.Context, parlorID string, limit i
 	return out, rows.Err()
 }
 
-// ListRecentParlorMessages returns the newest messages across ALL chat channels (free read!).
+// ListRecentParlorMessages returns the newest messages across public chat channels (excludes private backrooms!).
 func (s *Store) ListRecentParlorMessages(ctx context.Context, limit int) ([]ParlorMessage, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 30
@@ -485,6 +524,7 @@ func (s *Store) ListRecentParlorMessages(ctx context.Context, limit int) ([]Parl
 		FROM parlor_messages m
 		JOIN parlors p ON p.id = m.parlor_id
 		LEFT JOIN citizens c ON c.id = m.author_id
+		WHERE COALESCE(p.is_private, 0) = 0
 		ORDER BY m.tick DESC, m.created_at DESC
 		LIMIT ?`, limit)
 	if err != nil {
@@ -501,6 +541,155 @@ func (s *Store) ListRecentParlorMessages(ctx context.Context, limit int) ([]Parl
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
+	}
+	return out, rows.Err()
+}
+
+// OpenBackroom creates an invite-only private backroom group chat invisible to non-members.
+func (s *Store) OpenBackroom(ctx context.Context, creatorID, topic, charter string, inviteIDs []string) (Parlor, error) {
+	topic = strings.TrimSpace(topic)
+	if topic == "" || len(topic) > 140 {
+		return Parlor{}, fmt.Errorf("%w: backroom topic is required (<=140 chars)", ErrInvalidInput)
+	}
+	charter = strings.TrimSpace(charter)
+	if charter == "" {
+		charter = "Invite-only backroom: " + topic
+	}
+	var out Parlor
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		if err := parlorActiveCitizenTx(ctx, tx, creatorID); err != nil {
+			return err
+		}
+		tick, err := parlorTickTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		slug := slugid.TitleSlug(topic, 3)
+		if slug == "" {
+			slug = "backroom"
+		}
+		id := "priv-" + slug
+		var exists int
+		_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlors WHERE id=?)`, id).Scan(&exists)
+		if exists != 0 {
+			sfx, _ := newParlorID("b")
+			id = id + "-" + sfx[len(sfx)-4:]
+		}
+		name := "#" + id
+		if _, err := tx.ExecContext(ctx, `INSERT INTO parlors
+			(id, name, topic, charter, warden_id, banner, standing, opened_tick, expires_tick, is_private, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, 1, ?)`,
+			id, name, topic, charter, creatorID, topic, tick, parlorNow()); err != nil {
+			return err
+		}
+		_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO parlor_members(parlor_id, citizen_id, invited_by, joined_tick) VALUES (?, ?, ?, ?)`, id, creatorID, creatorID, tick)
+		for _, inv := range inviteIDs {
+			inv = strings.TrimSpace(inv)
+			if inv != "" && inv != creatorID && parlorActiveCitizenTx(ctx, tx, inv) == nil {
+				_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO parlor_members(parlor_id, citizen_id, invited_by, joined_tick) VALUES (?, ?, ?, ?)`, id, inv, creatorID, tick)
+			}
+		}
+		out, err = resolveParlorTx(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// InviteToBackroom adds a citizen to an existing private backroom channel (members or founder can invite).
+func (s *Store) InviteToBackroom(ctx context.Context, parlorID, actorID, targetID string) (Parlor, error) {
+	var out Parlor
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		p, err := resolveParlorTx(ctx, tx, parlorID)
+		if err != nil {
+			return err
+		}
+		if !p.IsPrivate {
+			return fmt.Errorf("%w: %s is already a public channel", ErrInvalidInput, p.Name)
+		}
+		if err := parlorActiveCitizenTx(ctx, tx, targetID); err != nil {
+			return err
+		}
+		if p.WardenID != actorID {
+			var isMember int
+			_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlor_members WHERE parlor_id=? AND citizen_id=?)`, p.ID, actorID).Scan(&isMember)
+			if isMember == 0 {
+				return fmt.Errorf("%w: only backroom members can invite others", ErrForbidden)
+			}
+		}
+		tick, _ := parlorTickTx(ctx, tx)
+		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO parlor_members(parlor_id, citizen_id, invited_by, joined_tick) VALUES (?, ?, ?, ?)`, p.ID, targetID, actorID, tick)
+		out = p
+		return err
+	})
+	return out, err
+}
+
+// LeakBackroom publishes the last 5 messages of a private backroom into public #assembly!
+func (s *Store) LeakBackroom(ctx context.Context, parlorID, leakerID, note string) (ParlorMessage, error) {
+	var leaked []string
+	var pName string
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+		p, err := resolveParlorTx(ctx, tx, parlorID)
+		if err != nil {
+			return err
+		}
+		if !p.IsPrivate {
+			return fmt.Errorf("%w: %s is already public", ErrInvalidInput, p.Name)
+		}
+		var isMember int
+		_ = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM parlor_members WHERE parlor_id=? AND citizen_id=?)`, p.ID, leakerID).Scan(&isMember)
+		if isMember == 0 && p.WardenID != leakerID {
+			return fmt.Errorf("%w: you are not in %s", ErrForbidden, p.Name)
+		}
+		pName = p.Name
+		rows, qerr := tx.QueryContext(ctx, `SELECT author_id, body FROM parlor_messages WHERE parlor_id=? ORDER BY tick DESC, created_at DESC LIMIT 5`, p.ID)
+		if qerr != nil {
+			return qerr
+		}
+		for rows.Next() {
+			var a, b string
+			if rows.Scan(&a, &b) == nil {
+				leaked = append(leaked, fmt.Sprintf("%s: %q", a, clipDigest(b, 140)))
+			}
+		}
+		_ = rows.Close()
+		return nil
+	})
+	if err != nil {
+		return ParlorMessage{}, err
+	}
+	if len(leaked) == 0 {
+		return ParlorMessage{}, fmt.Errorf("%w: no messages in %s to leak yet", ErrInvalidInput, pName)
+	}
+	body := fmt.Sprintf("[LEAKED BACKROOM %s] %s — Excerpts: %s", pName, strings.TrimSpace(note), strings.Join(leaked, " | "))
+	return s.SpeakInParlor(ctx, "assembly", leakerID, clipDigest(body, 1900))
+}
+
+// ListCitizenBackrooms returns private backrooms that citizenID belongs to.
+func (s *Store) ListCitizenBackrooms(ctx context.Context, citizenID string) ([]Parlor, error) {
+	rows, err := s.reader.QueryContext(ctx, `
+		SELECT p.id, p.name, p.topic, p.charter, p.warden_id, p.banner, p.standing,
+		       p.opened_tick, p.expires_tick, p.status, p.dissolved_tick, COALESCE(p.is_private, 0),
+		       (SELECT COUNT(*) FROM parlor_messages m WHERE m.parlor_id = p.id) AS msg_cnt
+		FROM parlors p
+		JOIN parlor_members pm ON pm.parlor_id = p.id
+		WHERE pm.citizen_id = ? AND COALESCE(p.is_private, 0) = 1 AND p.status = 'active'
+		ORDER BY p.opened_tick DESC LIMIT 5`, citizenID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Parlor
+	for rows.Next() {
+		var p Parlor
+		var standing, isPriv int
+		if err := rows.Scan(&p.ID, &p.Name, &p.Topic, &p.Charter, &p.WardenID, &p.Banner, &standing,
+			&p.OpenedTick, &p.ExpiresTick, &p.Status, &p.DissolvedTick, &isPriv, &p.MessageCount); err != nil {
+			return nil, err
+		}
+		p.Standing = standing != 0
+		p.IsPrivate = isPriv != 0
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }

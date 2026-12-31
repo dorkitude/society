@@ -31,7 +31,7 @@ func TestEvaluateWeatherMarketOutcomeRegression(t *testing.T) {
 		WindMPH:       5.0,
 	}
 
-	// Regression: Day 158 actual market question on a RAINY day MUST resolve "no"!
+	// Regression: Nox Day 158 actual market question on a RAINY day MUST resolve "no"!
 	q158 := "Will Day 158 deliver a CLEAR sky (dry, cloud cover <=65%, foraging OPEN) as the High Spire Barometer Outlook projects at ~78% confidence — with the Spire's calibration now under formal audit and a falling barometer conceding a wet front at 66%?"
 	if got := evaluateWeatherMarketOutcome(q158, rainyObs); got != "no" {
 		t.Fatalf("Day 158 CLEAR market on rainy day: want no, got %s", got)
@@ -40,13 +40,13 @@ func TestEvaluateWeatherMarketOutcomeRegression(t *testing.T) {
 		t.Fatalf("Day 158 CLEAR market on clear day: want yes, got %s", got)
 	}
 
-	// Regression: Day 183 CLEAR market on a FOGGY day MUST resolve "no"!
+	// Regression: Nox Day 183 CLEAR market on a FOGGY day MUST resolve "no"!
 	q183 := "Will Day 183 deliver a CLEAR sky (dry, cloud cover <=65%, foraging OPEN) as the High Spire Barometer Outlook projects at ~78% confidence — against a Spire record of repeated misses at quoted confidence (Days 149, 152, 158, and the Day-174 wet call)?"
 	if got := evaluateWeatherMarketOutcome(q183, foggyObs); got != "no" {
 		t.Fatalf("Day 183 CLEAR market on foggy day: want no, got %s", got)
 	}
 
-	// Regression: Day 185 RAIN market ("Will Day 185 deliver RAIN (>=0.05 in)... against Day-183 clear call")
+	// Regression: Nox Day 185 RAIN market ("Will Day 185 deliver RAIN (>=0.05 in)... against Day-183 clear call")
 	q185 := "Will Day 185 deliver RAIN (>=0.05 in) as the High Spire Barometer Outlook projects at ~78% confidence — against a Spire record of five straight misses at quoted confidence (Days 149, 152, 158, the Day-174 wet call, and the Day-183 clear call)?"
 	if got := evaluateWeatherMarketOutcome(q185, rainyObs); got != "yes" {
 		t.Fatalf("Day 185 RAIN market on rainy day: want yes, got %s", got)

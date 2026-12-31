@@ -161,15 +161,15 @@ func TestStardewMechanicsRomanceWizardReproductionThriftAndProfessions(t *testin
 		GeneBoostTier int    `json:"gene_boost_tier"`
 	}
 	_ = json.Unmarshal(wChild.Body.Bytes(), &childResp)
-	if childResp.ChildID == "" || childResp.GeneBoostTier != 3 {
-		t.Fatalf("unexpected child resp: %+v", childResp)
+	if childResp.ChildID == "" || childResp.GeneBoostTier != 0 {
+		t.Fatalf("expected valid child with zero Lamarckian gene_boost_tier, got %+v", childResp)
 	}
 	childCit, err := st.GetCitizenPrivate(ctx, childResp.ChildID)
 	if err != nil {
 		t.Fatalf("load woven child: %v", err)
 	}
-	if childCit.Genome.Stats.INT < 15 {
-		t.Fatalf("expected Tier-3 Gene Elixir child to inherit high INT, got %d", childCit.Genome.Stats.INT)
+	if len(childCit.Genome.Lineage) != 10 {
+		t.Fatalf("expected woven child to inherit 10 Mendelian genes, got %d", len(childCit.Genome.Lineage))
 	}
 
 	// 5. Aging advance on Day 14
