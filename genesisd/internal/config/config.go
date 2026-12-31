@@ -71,6 +71,7 @@ type Config struct {
 	VillainOutputUSDPer1M  float64 `json:"villain_output_usd_per_1m,omitempty"`
 	VillainMinTrait        int     `json:"villain_min_trait,omitempty"` // Route to VillainModel when Machiavellianism or MoralFlexibility >= threshold (default 70)
 	VillainMaxPromptChars  int     `json:"villain_max_prompt_chars,omitempty"` // Context safety guard for 32K models (default 64000 chars)
+	InferenceLogDir        string  `json:"inference_log_dir,omitempty"`        // Local spool dir for sharded YYYY/MM/DD/<type>/*.jsonl inference logs (override via SOCIETY_AI_LOG_DIR)
 
 	// Brave Search API
 	BraveBaseURL         string  `json:"brave_base_url"`

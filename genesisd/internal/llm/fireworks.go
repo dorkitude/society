@@ -34,18 +34,26 @@ type CompletionRequest struct {
 	ReasoningEffort   string // Optional: "low" | "medium" | "high" for reasoning models
 	SpendCategory     ledger.SpendCategory
 	CitizenID         string
+	LogType           string         // Optional explicit log category (citizen_turn | dream_weaver | contractor_author | contractor_reviewer)
+	Society           string         // Optional society slug override for sharded JSONL inference logs
+	Tick              int64          // Optional simulation tick/Day
+	JobID             string         // Optional contractor job ID
+	Metadata          map[string]any // Optional structured metadata persisted to JSONL
 	EstimatedMicroUSD int64
 	InputUSDPer1M     float64
 	OutputUSDPer1M    float64
 }
 
-// CompletionResponse returns model output and exact metered usage.
+// CompletionResponse returns model output, chain-of-thought reasoning, and exact metered usage.
 type CompletionResponse struct {
-	Content        string
-	ModelUsed      string
-	InputTokens    int
-	OutputTokens   int
-	ActualMicroUSD int64
+	Content          string
+	ReasoningContent string
+	ModelUsed        string
+	InputTokens      int
+	CacheReadTokens  int
+	ReasoningTokens  int
+	OutputTokens     int
+	ActualMicroUSD   int64
 }
 
 // Client abstracts LLM inference (Fireworks Serverless in production, MockClient in tests/dry-runs).
@@ -60,6 +68,16 @@ type FireworksClient struct {
 	apiKey     string
 	httpClient *http.Client
 	led        *ledger.Ledger
+	infLog     *InferenceLogger
+}
+
+// SetInferenceLog attaches a sharded YYYY/MM/DD/<type>/ JSONL logger to capture every prompt,
+// chain-of-thought, output, token count, and cost emitted through this client.
+func (c *FireworksClient) SetInferenceLog(logDir, society string) {
+	if strings.TrimSpace(logDir) == "" {
+		return
+	}
+	c.infLog = NewInferenceLogger(logDir, society)
 }
 
 // NewFireworksClient constructs a metered Fireworks serverless client.
@@ -169,6 +187,31 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 
 	var resp *http.Response
 	var respBytes []byte
+	startedAt := time.Now().UTC()
+	logRec := InferenceLogRecord{
+		Timestamp:       startedAt.Format(time.RFC3339Nano),
+		Type:            inferLogType(req),
+		Society:         req.Society,
+		Tick:            req.Tick,
+		ActorID:         req.CitizenID,
+		JobID:           req.JobID,
+		Provider:        inferProvider(endpointBase),
+		BaseURL:         endpointBase,
+		Model:           model,
+		ReasoningEffort: strings.TrimSpace(req.ReasoningEffort),
+		Temperature:     req.Temperature,
+		MaxTokens:       req.MaxTokens,
+		PromptMessages:  req.Messages,
+		Metadata:        req.Metadata,
+	}
+	emitLog := func(errMsg string) {
+		if c.infLog == nil {
+			return
+		}
+		logRec.LatencyMS = time.Since(startedAt).Milliseconds()
+		logRec.Error = errMsg
+		_ = c.infLog.Write(logRec)
+	}
 	const maxAttempts = 4
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
@@ -176,6 +219,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			select {
 			case <-ctx.Done():
 				finalizeDetached(0, 0, 0)
+				emitLog("retry cancelled: " + ctx.Err().Error())
 				return CompletionResponse{}, fmt.Errorf("fireworks retry cancelled: %w", ctx.Err())
 			case <-time.After(backoff):
 			}
@@ -183,6 +227,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 		httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpointBase+"/chat/completions", bytes.NewReader(bodyBytes))
 		if reqErr != nil {
 			finalizeDetached(0, 0, 0)
+			emitLog(reqErr.Error())
 			return CompletionResponse{}, reqErr
 		}
 		if authKey != "" {
@@ -195,12 +240,17 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			// On local timeout/cancellation AFTER dispatch, keep the conservative reservation so
 			// real upstream inference isn't zeroed out.
 			finalizeDetached(0, 0, est)
+			logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
+			emitLog("request error: " + err.Error())
 			return CompletionResponse{}, fmt.Errorf("fireworks request: %w", err)
 		}
-		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		logRec.HTTPStatus = resp.StatusCode
+		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		_ = resp.Body.Close()
 		if err != nil {
 			finalizeDetached(0, 0, est)
+			logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
+			emitLog("read response error: " + err.Error())
 			return CompletionResponse{}, fmt.Errorf("read fireworks response: %w", err)
 		}
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway) && attempt < maxAttempts-1 {
@@ -211,25 +261,46 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Explicit upstream HTTP error (4xx/5xx): no successful completion billed -> release reservation.
 		finalizeDetached(0, 0, 0)
-		return CompletionResponse{}, fmt.Errorf("fireworks HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		errText := fmt.Sprintf("fireworks HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		emitLog(errText)
+		return CompletionResponse{}, fmt.Errorf("%s", errText)
 	}
 
 	var parsed struct {
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+				Reasoning        string `json:"reasoning"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens        int `json:"prompt_tokens"`
+			CompletionTokens    int `json:"completion_tokens"`
+			TotalTokens         int `json:"total_tokens"`
+			PromptTokensDetails struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionTokensDetails struct {
+				ReasoningTokens int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
 		// Malformed/truncated body after 200 OK: keep conservative reservation.
 		finalizeDetached(0, 0, est)
+		logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
+		emitLog("decode json error: " + err.Error())
 		return CompletionResponse{}, fmt.Errorf("decode fireworks json: %w", err)
+	}
+	logRec.InputTokens = parsed.Usage.PromptTokens
+	logRec.CacheReadTokens = parsed.Usage.PromptTokensDetails.CachedTokens
+	logRec.ReasoningTokens = parsed.Usage.CompletionTokensDetails.ReasoningTokens
+	logRec.OutputTokens = parsed.Usage.CompletionTokens
+	logRec.TotalTokens = parsed.Usage.TotalTokens
+	if logRec.TotalTokens == 0 {
+		logRec.TotalTokens = logRec.InputTokens + logRec.OutputTokens
 	}
 	if len(parsed.Choices) == 0 {
 		// Keep actual usage if reported, otherwise conservative est.
@@ -238,6 +309,8 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			actual = est
 		}
 		finalizeDetached(parsed.Usage.PromptTokens, parsed.Usage.CompletionTokens, actual)
+		logRec.CostUSD = float64(actual) / float64(config.MicroUSDPerDollar)
+		emitLog("fireworks returned zero choices")
 		return CompletionResponse{}, fmt.Errorf("fireworks returned zero choices")
 	}
 
@@ -246,18 +319,31 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 		actualMicro = est
 	}
 	finalizeDetached(parsed.Usage.PromptTokens, parsed.Usage.CompletionTokens, actualMicro)
+	logRec.CostUSD = float64(actualMicro) / float64(config.MicroUSDPerDollar)
 
-	content := parsed.Choices[0].Message.Content
+	ch := parsed.Choices[0]
+	logRec.FinishReason = ch.FinishReason
+	reasoningText, cleanOut := extractThinkAndOutput(ch.Message.Content, ch.Message.ReasoningContent, ch.Message.Reasoning)
+	logRec.ReasoningText = reasoningText
+	logRec.OutputText = cleanOut
+
+	content := ch.Message.Content
 	if strings.TrimSpace(content) == "" {
-		return CompletionResponse{}, fmt.Errorf("fireworks returned empty content (finish_reason=%q, out_tokens=%d)", parsed.Choices[0].FinishReason, parsed.Usage.CompletionTokens)
+		errText := fmt.Sprintf("fireworks returned empty content (finish_reason=%q, out_tokens=%d)", ch.FinishReason, parsed.Usage.CompletionTokens)
+		emitLog(errText)
+		return CompletionResponse{}, fmt.Errorf("%s", errText)
 	}
+	emitLog("")
 
 	return CompletionResponse{
-		Content:        content,
-		ModelUsed:      model,
-		InputTokens:    parsed.Usage.PromptTokens,
-		OutputTokens:   parsed.Usage.CompletionTokens,
-		ActualMicroUSD: actualMicro,
+		Content:          content,
+		ReasoningContent: reasoningText,
+		ModelUsed:        model,
+		InputTokens:      parsed.Usage.PromptTokens,
+		CacheReadTokens:  parsed.Usage.PromptTokensDetails.CachedTokens,
+		ReasoningTokens:  parsed.Usage.CompletionTokensDetails.ReasoningTokens,
+		OutputTokens:     parsed.Usage.CompletionTokens,
+		ActualMicroUSD:   actualMicro,
 	}, nil
 }
 

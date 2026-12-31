@@ -148,6 +148,9 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 		ReasoningEffort: dreamEffort,
 		SpendCategory:   ledger.SpendBaseTick,
 		CitizenID:       "DREAM_WEAVER",
+		LogType:         "dream_weaver",
+		Tick:            tick,
+		Metadata:        map[string]any{"sleeper_id": c.ID, "sleeper_handle": c.Handle, "psychedelic_trance": psychedelicTrance},
 		InputUSDPer1M:   dreamIn,
 		OutputUSDPer1M:  dreamOut,
 	})

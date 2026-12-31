@@ -2418,6 +2418,9 @@ You have **%d Action Points (AP)** today! AP MATH: 0-AP actions (profession_basi
 		ReasoningEffort: turnPlan.ReasoningEffort,
 		SpendCategory:   turnPlan.SpendCategory,
 		CitizenID:       c.ID,
+		LogType:         "citizen_turn",
+		Tick:            tick,
+		Metadata:        map[string]any{"handle": c.Handle, "effective_int": turnPlan.EffectiveINT, "tier": turnPlan.TierLabel, "breakdown": turnPlan.Breakdown},
 		InputUSDPer1M:   turnPlan.InputUSDPer1M,
 		OutputUSDPer1M:  turnPlan.OutputUSDPer1M,
 	})
