@@ -15,7 +15,7 @@ import (
 	"github.com/self-governing-society/genesisd/internal/llm"
 )
 
-func TestFireworksClientLogsPromptsCoTAndTokensSharded(t *testing.T) {
+func TestOpenAIClientLogsPromptsCoTAndTokensSharded(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
@@ -38,7 +38,7 @@ func TestFireworksClientLogsPromptsCoTAndTokensSharded(t *testing.T) {
 	defer srv.Close()
 
 	spoolDir := t.TempDir()
-	client := llm.NewFireworksClient(srv.URL, "test-key", nil)
+	client := llm.NewOpenAIClient(srv.URL, "test-key", nil)
 	client.SetInferenceLog(spoolDir, "testville")
 
 	resp, err := client.Complete(context.Background(), llm.CompletionRequest{

@@ -61,9 +61,9 @@ type Client interface {
 	Complete(ctx context.Context, req CompletionRequest) (CompletionResponse, error)
 }
 
-// FireworksClient calls Fireworks AI's OpenAI-compatible serverless inference API with
-// strict USD budget reservation and metering through genesisd's Ledger.
-type FireworksClient struct {
+// OpenAIClient calls any OpenAI-compatible chat completions inference API with
+// strict USD budget reservation, metering through genesisd's Ledger, and sharded JSONL logging.
+type OpenAIClient struct {
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
@@ -73,16 +73,16 @@ type FireworksClient struct {
 
 // SetInferenceLog attaches a sharded YYYY/MM/DD/<type>/ JSONL logger to capture every prompt,
 // chain-of-thought, output, token count, and cost emitted through this client.
-func (c *FireworksClient) SetInferenceLog(logDir, society string) {
+func (c *OpenAIClient) SetInferenceLog(logDir, society string) {
 	if strings.TrimSpace(logDir) == "" {
 		return
 	}
 	c.infLog = NewInferenceLogger(logDir, society)
 }
 
-// NewFireworksClient constructs a metered Fireworks serverless client.
-func NewFireworksClient(baseURL, apiKey string, led *ledger.Ledger) *FireworksClient {
-	return &FireworksClient{
+// NewOpenAIClient constructs a metered OpenAI-compatible inference client.
+func NewOpenAIClient(baseURL, apiKey string, led *ledger.Ledger) *OpenAIClient {
+	return &OpenAIClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		httpClient: &http.Client{
@@ -131,8 +131,8 @@ func worstCaseEstimateMicroUSD(req CompletionRequest) (inRate, outRate float64, 
 	return inRate, outRate, est
 }
 
-// Complete executes a budget-governed chat completion against Fireworks or an optional secondary OpenAI-compatible endpoint.
-func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (CompletionResponse, error) {
+// Complete executes a budget-governed chat completion against the configured OpenAI-compatible endpoint.
+func (c *OpenAIClient) Complete(ctx context.Context, req CompletionRequest) (CompletionResponse, error) {
 	endpointBase := c.baseURL
 	authKey := c.apiKey
 	if strings.TrimSpace(req.BaseURL) != "" {
@@ -220,7 +220,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			case <-ctx.Done():
 				finalizeDetached(0, 0, 0)
 				emitLog("retry cancelled: " + ctx.Err().Error())
-				return CompletionResponse{}, fmt.Errorf("fireworks retry cancelled: %w", ctx.Err())
+				return CompletionResponse{}, fmt.Errorf("llm retry cancelled: %w", ctx.Err())
 			case <-time.After(backoff):
 			}
 		}
@@ -242,7 +242,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			finalizeDetached(0, 0, est)
 			logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
 			emitLog("request error: " + err.Error())
-			return CompletionResponse{}, fmt.Errorf("fireworks request: %w", err)
+			return CompletionResponse{}, fmt.Errorf("llm request: %w", err)
 		}
 		logRec.HTTPStatus = resp.StatusCode
 		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -251,7 +251,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 			finalizeDetached(0, 0, est)
 			logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
 			emitLog("read response error: " + err.Error())
-			return CompletionResponse{}, fmt.Errorf("read fireworks response: %w", err)
+			return CompletionResponse{}, fmt.Errorf("read llm response: %w", err)
 		}
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway) && attempt < maxAttempts-1 {
 			continue
@@ -261,7 +261,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Explicit upstream HTTP error (4xx/5xx): no successful completion billed -> release reservation.
 		finalizeDetached(0, 0, 0)
-		errText := fmt.Sprintf("fireworks HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		errText := fmt.Sprintf("llm HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
 		emitLog(errText)
 		return CompletionResponse{}, fmt.Errorf("%s", errText)
 	}
@@ -292,7 +292,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 		finalizeDetached(0, 0, est)
 		logRec.CostUSD = float64(est) / float64(config.MicroUSDPerDollar)
 		emitLog("decode json error: " + err.Error())
-		return CompletionResponse{}, fmt.Errorf("decode fireworks json: %w", err)
+		return CompletionResponse{}, fmt.Errorf("decode llm json: %w", err)
 	}
 	logRec.InputTokens = parsed.Usage.PromptTokens
 	logRec.CacheReadTokens = parsed.Usage.PromptTokensDetails.CachedTokens
@@ -310,8 +310,8 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 		}
 		finalizeDetached(parsed.Usage.PromptTokens, parsed.Usage.CompletionTokens, actual)
 		logRec.CostUSD = float64(actual) / float64(config.MicroUSDPerDollar)
-		emitLog("fireworks returned zero choices")
-		return CompletionResponse{}, fmt.Errorf("fireworks returned zero choices")
+		emitLog("llm returned zero choices")
+		return CompletionResponse{}, fmt.Errorf("llm returned zero choices")
 	}
 
 	actualMicro := config.EstimateTokenMicroUSD(parsed.Usage.PromptTokens, parsed.Usage.CompletionTokens, inRate, outRate)
@@ -329,7 +329,7 @@ func (c *FireworksClient) Complete(ctx context.Context, req CompletionRequest) (
 
 	content := ch.Message.Content
 	if strings.TrimSpace(content) == "" {
-		errText := fmt.Sprintf("fireworks returned empty content (finish_reason=%q, out_tokens=%d)", ch.FinishReason, parsed.Usage.CompletionTokens)
+		errText := fmt.Sprintf("llm returned empty content (finish_reason=%q, out_tokens=%d)", ch.FinishReason, parsed.Usage.CompletionTokens)
 		emitLog(errText)
 		return CompletionResponse{}, fmt.Errorf("%s", errText)
 	}

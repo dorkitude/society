@@ -12,7 +12,7 @@ import (
 	"github.com/self-governing-society/genesisd/internal/llm"
 )
 
-func TestFireworksClientMeteringAdapterRoutingAndHTTPErrorRelease(t *testing.T) {
+func TestOpenAIClientMeteringAdapterRoutingAndHTTPErrorRelease(t *testing.T) {
 	ctx := context.Background()
 	led, err := ledger.Open(":memory:", 10*config.MicroUSDPerDollar, 5)
 	if err != nil {
@@ -34,7 +34,7 @@ func TestFireworksClientMeteringAdapterRoutingAndHTTPErrorRelease(t *testing.T) 
 	}))
 	defer srv.Close()
 
-	client := llm.NewFireworksClient(srv.URL, "fw-test-key", led)
+	client := llm.NewOpenAIClient(srv.URL, "test-key", led)
 	resp, err := client.Complete(ctx, llm.CompletionRequest{
 		ModelID:        "accounts/fireworks/models/glm-5p3-flash",
 		AdapterID:      "accounts/society/models/sagan-lora-v1",

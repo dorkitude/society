@@ -466,7 +466,7 @@ func mustLoadRuntime(cfgPath string, simulate bool) (config.Config, *ledger.Ledg
 		llmCl = newSimulatedLLM(led)
 		searchCl = &search.MockSearcher{Led: led, BasePriceCreds: cfg.BraveQueryPriceCredits, MicroUSD: 5000}
 	} else {
-		fwCl := llm.NewFireworksClient(cfg.FireworksBaseURL, cfg.FireworksAPIKey, led)
+		llmClient := llm.NewOpenAIClient(cfg.FireworksBaseURL, cfg.FireworksAPIKey, led)
 		logDir := strings.TrimSpace(os.Getenv("SOCIETY_AI_LOG_DIR"))
 		if logDir == "" {
 			logDir = strings.TrimSpace(cfg.InferenceLogDir)
@@ -474,8 +474,8 @@ func mustLoadRuntime(cfgPath string, simulate bool) (config.Config, *ledger.Ledg
 		if logDir == "" {
 			logDir = filepath.Join(filepath.Dir(cfg.DataDir), "ai_logs_spool")
 		}
-		fwCl.SetInferenceLog(logDir, config.SlugifyName(cfg.SocietyName))
-		llmCl = fwCl
+		llmClient.SetInferenceLog(logDir, config.SlugifyName(cfg.SocietyName))
+		llmCl = llmClient
 		searchCl = search.NewBraveClient(cfg, led)
 	}
 	orch := contractors.NewOrchestrator(cfg, led, llmCl, sup)
