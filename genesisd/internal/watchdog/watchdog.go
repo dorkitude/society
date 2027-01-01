@@ -3,7 +3,6 @@ package watchdog
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -265,7 +264,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(s.binPath); errors.Is(err, os.ErrNotExist) {
+	if needsRebuild(s.binPath, s.forkDir) {
 		if out, err := s.BuildAndTest(ctx, s.candidatePath); err != nil {
 			return fmt.Errorf("initial build failed: %w\n%s", err, out)
 		}
@@ -594,6 +593,74 @@ func truncateStr(s string, max int) string {
 		return s
 	}
 	return s[len(s)-max:]
+}
+
+// needsRebuild returns true if binPath is missing or if any Go source or go.mod
+// in forkDir (or its local `replace` core module directory) is newer than binPath.
+// This ensures upgrades to the shared core module automatically roll out to every
+// society binary on its next start.
+func needsRebuild(binPath, forkDir string) bool {
+	binInfo, err := os.Stat(binPath)
+	if err != nil {
+		return true
+	}
+	binMod := binInfo.ModTime()
+
+	dirs := []string{forkDir}
+	if modBytes, err := os.ReadFile(filepath.Join(forkDir, "go.mod")); err == nil {
+		for _, line := range strings.Split(string(modBytes), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "replace ") || !strings.Contains(trimmed, "=>") {
+				continue
+			}
+			parts := strings.SplitN(trimmed, "=>", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			target := strings.TrimSpace(parts[1])
+			if fields := strings.Fields(target); len(fields) > 0 {
+				target = fields[0]
+			}
+			if target == "" {
+				continue
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(forkDir, target)
+			}
+			if st, serr := os.Stat(target); serr == nil && st.IsDir() {
+				dirs = append(dirs, target)
+			}
+		}
+	}
+
+	newer := false
+	for _, dir := range dirs {
+		_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, werr error) error {
+			if werr != nil || newer {
+				return nil
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == "bin" || name == "data" || name == "node_modules" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			name := d.Name()
+			if !strings.HasSuffix(name, ".go") && name != "go.mod" && name != "go.sum" {
+				return nil
+			}
+			if info, ierr := d.Info(); ierr == nil && info.ModTime().After(binMod) {
+				newer = true
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if newer {
+			return true
+		}
+	}
+	return false
 }
 
 type ringBuffer struct {

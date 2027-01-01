@@ -40,6 +40,26 @@ func (r *LawRegistry) HandleGenesis(pattern string, h http.HandlerFunc) {
 	r.srv.MountLawGenesisRoute(pattern, h)
 }
 
+// OnBeforeTick registers a callback executed immediately before canonical tick & bill resolution.
+func (r *LawRegistry) OnBeforeTick(fn func(context.Context) error) {
+	r.srv.RegisterBeforeTickHook(fn)
+}
+
+// OnAfterTick registers a callback executed immediately after canonical tick & bill resolution.
+func (r *LawRegistry) OnAfterTick(fn func(context.Context, int64) error) {
+	r.srv.RegisterAfterTickHook(fn)
+}
+
+// OnBeforeProposeBill registers a validator executed on raw JSON before a bill is created.
+func (r *LawRegistry) OnBeforeProposeBill(fn func(context.Context, []byte) error) {
+	r.srv.RegisterBeforeProposeBillHook(fn)
+}
+
+// OnAfterProposeBill registers a callback executed after a bill is created.
+func (r *LawRegistry) OnAfterProposeBill(fn func(context.Context, []byte, string, int64) error) {
+	r.srv.RegisterAfterProposeBillHook(fn)
+}
+
 // RunMain boots a society server powered by the shared upgradeable core + the society's own `laws/` package.
 func RunMain(registerLaws func(*LawRegistry) error) {
 	addr := flag.String("addr", ":8080", "HTTP listen address")

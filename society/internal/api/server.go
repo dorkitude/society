@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,6 +27,11 @@ type Server struct {
 	mkt          *market.Service
 	genesisToken string
 	mux          *http.ServeMux
+
+	beforeTickHooks    []func(context.Context) error
+	afterTickHooks     []func(context.Context, int64) error
+	beforeProposeHooks []func(context.Context, []byte) error
+	afterProposeHooks  []func(context.Context, []byte, string, int64) error
 }
 
 // NewServer constructs the society HTTP handler.
@@ -53,6 +60,34 @@ func (s *Server) MountLawRoute(pattern string, h http.HandlerFunc) {
 // MountLawGenesisRoute registers a genesis-authenticated HTTP route contributed by a citizen-enacted law.
 func (s *Server) MountLawGenesisRoute(pattern string, h http.HandlerFunc) {
 	s.mux.HandleFunc(pattern, s.requireGenesis(h))
+}
+
+// RegisterBeforeTickHook adds a callback run immediately before canonical tick & bill resolution.
+func (s *Server) RegisterBeforeTickHook(fn func(context.Context) error) {
+	if fn != nil {
+		s.beforeTickHooks = append(s.beforeTickHooks, fn)
+	}
+}
+
+// RegisterAfterTickHook adds a callback run immediately after canonical tick & bill resolution.
+func (s *Server) RegisterAfterTickHook(fn func(context.Context, int64) error) {
+	if fn != nil {
+		s.afterTickHooks = append(s.afterTickHooks, fn)
+	}
+}
+
+// RegisterBeforeProposeBillHook adds a validator run on raw JSON before a bill is created.
+func (s *Server) RegisterBeforeProposeBillHook(fn func(context.Context, []byte) error) {
+	if fn != nil {
+		s.beforeProposeHooks = append(s.beforeProposeHooks, fn)
+	}
+}
+
+// RegisterAfterProposeBillHook adds a callback run after a bill is created (receiving raw JSON, bill ID, and opened tick).
+func (s *Server) RegisterAfterProposeBillHook(fn func(context.Context, []byte, string, int64) error) {
+	if fn != nil {
+		s.afterProposeHooks = append(s.afterProposeHooks, fn)
+	}
 }
 
 func (s *Server) routes() {
@@ -448,16 +483,41 @@ func (s *Server) handleGetBill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-func (s *Server) handleProposeBill(w http.ResponseWriter, r *http.Request) {
-	var in debate.ProposeBillInput
-	if !decodeJSON(w, r, &in) {
+func (s *Server) proposeBillWithHooks(w http.ResponseWriter, r *http.Request, divine bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	defer r.Body.Close()
+	rawBody, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	in.IsDivineDecree = false
+	var in debate.ProposeBillInput
+	if err := json.Unmarshal(rawBody, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	in.IsDivineDecree = divine
+	if divine && in.BillType == "" {
+		in.BillType = models.BillTypeDivineDecree
+	}
+	for _, fn := range s.beforeProposeHooks {
+		if err := fn(r.Context(), rawBody); err != nil {
+			mapStoreErr(w, err)
+			return
+		}
+	}
 	bill, err := s.deb.ProposeBill(r.Context(), in, -1)
 	if err != nil {
 		mapStoreErr(w, err)
 		return
+	}
+	for _, fn := range s.afterProposeHooks {
+		if err := fn(r.Context(), rawBody, bill.ID, bill.OpenedTick); err != nil {
+			// Compensate: close bill so a failed post-filing hook cannot leave an escaped active bill.
+			_, _ = s.st.RawWriterDB().ExecContext(r.Context(), `UPDATE bills SET status = 'closed' WHERE id = ?`, bill.ID)
+			mapStoreErr(w, err)
+			return
+		}
 	}
 	// Automatically delegate Charlie Munger (votable proposals) or Edward de Bono (problem_seeking) Thinking Room roles!
 	_, _ = s.st.SeedThinkingRoomRoles(r.Context(), bill.ID, string(bill.BillType), bill.Title, bill.ProposerID, bill.OpenedTick)
@@ -465,6 +525,10 @@ func (s *Server) handleProposeBill(w http.ResponseWriter, r *http.Request) {
 		_ = s.st.LinkChallengeSolution(r.Context(), in.ChallengeID, bill.ID, bill.ProposerID, bill.OpenedTick)
 	}
 	writeJSON(w, http.StatusCreated, bill)
+}
+
+func (s *Server) handleProposeBill(w http.ResponseWriter, r *http.Request) {
+	s.proposeBillWithHooks(w, r, false)
 }
 
 func (s *Server) handlePostArgument(w http.ResponseWriter, r *http.Request) {
@@ -631,10 +695,23 @@ func (s *Server) handleCreateAd(w http.ResponseWriter, r *http.Request) {
 // --- Internal genesisd / God Admin Handlers ---
 
 func (s *Server) handleAdvanceTick(w http.ResponseWriter, r *http.Request) {
-	tick, resolutions, err := s.deb.AdvanceTickAndBills(r.Context())
+	ctx := r.Context()
+	for _, fn := range s.beforeTickHooks {
+		if err := fn(ctx); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	tick, resolutions, err := s.deb.AdvanceTickAndBills(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	for _, fn := range s.afterTickHooks {
+		if err := fn(ctx, tick); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current_tick": tick,
@@ -790,25 +867,7 @@ func (s *Server) handlePushInbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDivineDecree(w http.ResponseWriter, r *http.Request) {
-	var in debate.ProposeBillInput
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	in.IsDivineDecree = true
-	if in.BillType == "" {
-		in.BillType = models.BillTypeDivineDecree
-	}
-	bill, err := s.deb.ProposeBill(r.Context(), in, -1)
-	if err != nil {
-		mapStoreErr(w, err)
-		return
-	}
-	// Automatically delegate Charlie Munger (votable proposals) or Edward de Bono (problem_seeking) Thinking Room roles!
-	_, _ = s.st.SeedThinkingRoomRoles(r.Context(), bill.ID, string(bill.BillType), bill.Title, bill.ProposerID, bill.OpenedTick)
-	if in.ChallengeID != "" {
-		_ = s.st.LinkChallengeSolution(r.Context(), in.ChallengeID, bill.ID, bill.ProposerID, bill.OpenedTick)
-	}
-	writeJSON(w, http.StatusCreated, bill)
+	s.proposeBillWithHooks(w, r, true)
 }
 
 func (s *Server) handleDivineInspiration(w http.ResponseWriter, r *http.Request) {
