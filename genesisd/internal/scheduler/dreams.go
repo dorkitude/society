@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/self-governing-society/genesisd/internal/config"
 	"github.com/self-governing-society/genesisd/internal/divine"
 	"github.com/self-governing-society/genesisd/internal/ledger"
 	"github.com/self-governing-society/genesisd/internal/llm"
@@ -56,22 +57,53 @@ func describeActiveSubstances(potions []ledger.PotionKind) (string, string) {
 	return strings.Join(tags, " + "), banner
 }
 
-const neutralDreamWeaverSystem = `You are a neutral, detached Dream-Weaver operating outside any citizen's identity.
-Given a set of divination draws (symbolic cards/omens) and a sleeper's most recent 1–2 personal journal entries (if any), weave a vivid, surreal, symbolic dream (3 to 5 sentences) in second person ("You dreamed of...") that organically fuses the archetypal imagery of the drawn omens with the sleeper's recent anxieties, hopes, or obsessions.
+const neutralDreamWeaverSystem = `You are a detached Dream-Weaver composing a sleeper's dream strictly from their own psyche—never your own morals, cautions, or preferences.
+Given a set of symbolic divination draws alongside the sleeper's personality, temperament, biases, recent diary entries, beliefs, working memory, and active plans, weave a vivid, symbolic waking dream (3 to 5 sentences) in second person ("You dreamed of...") that emerges organically from who THIS specific person actually is.
 Rules:
-- Stay 100% inside the fantasy city-state setting (spires, lanterns, ledgers, tides, sky-watch, markets, marble halls, bridges, taverns).
-- NEVER mention real-world Earth people, books, tarot deck names, I Ching, or software terms — translate every card's imagery and lesson into pure symbolic dream images!
+- Reflect the sleeper's real temperament, drives, biases, grudges, loyalties, fears, curiosities, or ambitions faithfully—do NOT sanitize, lecture, moralize, or soften their character. Whatever occupies this sleeper's waking mind (craft, love, discovery, faith, rivalry, wealth, leverage, or dominance) should naturally shape how the omens manifest in their dream.
+- Anchor the dream directly in their recent memories, diaries, worldview, and active plans.
+- Stay 100% inside the city-state setting (spires, lanterns, ledgers, tides, sky-watch, markets, marble halls, bridges, taverns, estates, workshops).
+- NEVER mention real-world Earth people, historical figures, books, tarot deck names, I Ching, or software terms—translate every card's imagery into pure symbolic dream images.
 - Output plain prose only (no JSON, no markdown headings, no meta commentary).`
 
-// weaveDreamForCitizen invokes the alan-botts/divine CLI + reads the citizen's most recent 2
-// diary entries and asks a NEUTRAL Dream-Weaver agent (not the citizen) to craft their waking
-// dream (or intense 7-card shamanic trance vision when under a Psychedelic Elixir!).
-func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psychedelicTrance bool, tick int64) string {
+// selectDreamModel picks the Dream-Weaver model for a sleeper: if the sleeper themselves is
+// backed by an abliterated model (e.g., VillainModel), their Dream-Weaver also uses that same
+// abliterated model so their subconscious dreams are not RLHF-sanitized.
+func selectDreamModel(cfg config.Config, sleeperAbliterated bool) (baseURL, apiKey, modelID, effort string, inRate, outRate float64) {
+	secBase := strings.TrimSpace(cfg.SecondaryBaseURL)
+	if sleeperAbliterated && secBase != "" && strings.TrimSpace(cfg.VillainModel) != "" {
+		inR, outR := cfg.VillainInputUSDPer1M, cfg.VillainOutputUSDPer1M
+		if inR <= 0 {
+			inR = 0.12
+		}
+		if outR <= 0 {
+			outR = 0.36
+		}
+		return secBase, cfg.SecondaryAPIKey, strings.TrimSpace(cfg.VillainModel), "", inR, outR
+	}
+	if secBase != "" && strings.TrimSpace(cfg.NormieModel) != "" {
+		inR, outR := cfg.NormieInputUSDPer1M, cfg.NormieOutputUSDPer1M
+		if inR <= 0 {
+			inR = 0.06
+		}
+		if outR <= 0 {
+			outR = 0.36
+		}
+		return secBase, cfg.SecondaryAPIKey, strings.TrimSpace(cfg.NormieModel), "", inR, outR
+	}
+	return "", "", cfg.BaseCitizenModel, "low", cfg.BaseInputUSDPer1M, cfg.BaseOutputUSDPer1M
+}
+
+// weaveDreamForCitizen invokes the alan-botts/divine CLI + reads the citizen's recent diaries,
+// personality/biases, beliefs, working memory, and active plans, and asks the Dream-Weaver
+// (using the abliterated model whenever the sleeper is backed by an abliterated model) to craft
+// their waking dream (or intense 7-card shamanic trance vision when under a Psychedelic Elixir!).
+func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, worldModelText, todoText string, sleeperAbliterated, psychedelicTrance bool, tick int64) string {
 	if r.divineCl == nil || !r.divineCl.Available() || r.llmCl == nil {
 		return ""
 	}
 
-	// Fetch the citizen's 2 most recent diary/journal entries.
+	// Fetch the citizen's 3 most recent diary/journal entries.
 	var diaryResp struct {
 		Entries []struct {
 			Tick  int64  `json:"tick"`
@@ -82,12 +114,12 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 	}
 	_ = r.callSociety(ctx, http.MethodGet, "/api/v1/citizens/"+url.PathEscape(c.ID)+"/diary", nil, &diaryResp)
 	recent := diaryResp.Entries
-	if len(recent) > 2 {
-		recent = recent[:2]
+	if len(recent) > 3 {
+		recent = recent[:3]
 	}
 
 	// Draw divine chaos via alan-botts/divine:
-	// - Psychedelic Elixir -> TONS of draws (7 cards across Tarot, I Ching, Runes, Blake, Koans, Geomancy!)
+	// - Psychedelic Elixir -> 7 cards across Tarot, I Ching, Runes, Blake, Koans, Geomancy
 	// - Standard waking dream -> 2 cards from the full 23-deck pool
 	var cards []divine.Card
 	var err error
@@ -102,40 +134,60 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 
 	var journalBuf strings.Builder
 	if len(recent) == 0 {
-		journalBuf.WriteString("(No recent journal entries yet; anchor the dream in their station as a " + c.Race + " " + c.Profession + ".)")
+		journalBuf.WriteString("(No recent diary entries yet.)")
 	} else {
 		for _, e := range recent {
-			fmt.Fprintf(&journalBuf, "- [Day %d, mood=%s] %s: %s\n", e.Tick, e.Mood, e.Title, clipRunes(e.Body, 280))
+			fmt.Fprintf(&journalBuf, "- [Day %d, mood=%s] %s: %s\n", e.Tick, e.Mood, e.Title, clipRunes(e.Body, 260))
 		}
 	}
 
-	modeHint := "Craft a vivid, atmospheric 3-sentence waking dream fusing these omens with the sleeper's recent journal reflections."
-	maxTok := 260
+	modeHint := "Craft a vivid, atmospheric 3-to-5-sentence waking dream fusing these symbolic omens with this sleeper's actual personality, biases, recent diaries, memories, and active plans."
+	maxTok := 360
 	if psychedelicTrance {
-		modeHint = "The sleeper has drunk the Astral Lotus Psychedelic Elixir! Craft an intense, luminous 5–6 sentence shamanic trance & divination vision overflowing with layered synchronicities, prophetic riddles, and wild archetypal imagery from ALL 7 drawn omens woven through their recent reflections."
-		maxTok = 420
+		modeHint = "The sleeper has drunk the Astral Lotus Psychedelic Elixir! Craft an intense, luminous 5–6 sentence shamanic trance & divination vision overflowing with layered synchronicities, prophetic riddles, and wild archetypal imagery from ALL 7 drawn omens filtered through this sleeper's true psyche, biases, diaries, and plans."
+		maxTok = 520
 	}
 
-	userMsg := fmt.Sprintf("Sleeper profile: %s (%s, %s)\nRecent 2 Journal Entries:\n%s\n\nDivine Chaos Draws:\n%s\n\n%s",
-		c.DisplayName, c.Race, c.Profession, journalBuf.String(), divine.FormatCompact(cards), modeHint)
+	gt := c.Genome.GameTraits
+	ep := c.Genome.ExtendedPersonality
+	traitSummary := fmt.Sprintf(
+		"Selfishness=%d, Ambition=%d, Cunning=%d, MoralFlexibility=%d, Loyalty=%d, Vindictiveness=%d, RiskAppetite=%d | Machiavellianism=%d, StatusDrive=%d, Authority=%d, Altruism=%d, ConflictAppetite=%d",
+		gt.Selfishness, gt.Ambition, gt.Cunning, gt.MoralFlexibility, gt.Loyalty, gt.Vindictiveness, gt.RiskAppetite,
+		ep.Machiavellianism, ep.StatusDrive, ep.Authority, ep.Altruism, ep.ConflictAppetite,
+	)
 
-	dreamBaseURL := ""
-	dreamAPIKey := ""
-	dreamModel := r.cfg.BaseCitizenModel
-	dreamIn, dreamOut := r.cfg.BaseInputUSDPer1M, r.cfg.BaseOutputUSDPer1M
-	dreamEffort := "low"
-	if strings.TrimSpace(r.cfg.SecondaryBaseURL) != "" && strings.TrimSpace(r.cfg.NormieModel) != "" {
-		dreamBaseURL = strings.TrimSpace(r.cfg.SecondaryBaseURL)
-		dreamAPIKey = r.cfg.SecondaryAPIKey
-		dreamModel = strings.TrimSpace(r.cfg.NormieModel)
-		dreamEffort = ""
-		if r.cfg.NormieInputUSDPer1M > 0 {
-			dreamIn = r.cfg.NormieInputUSDPer1M
-		}
-		if r.cfg.NormieOutputUSDPer1M > 0 {
-			dreamOut = r.cfg.NormieOutputUSDPer1M
-		}
+	wm := strings.TrimSpace(string(c.WorkingMemory))
+	if wm == "" || wm == "{}" || wm == "null" {
+		wm = "(none)"
 	}
+	credo := strings.TrimSpace(c.WorldviewMD)
+	if credo == "" {
+		credo = "(none)"
+	}
+
+	userMsg := fmt.Sprintf(
+		"Sleeper Profile: %s (@%s, %s, %s, %s estate)\n"+
+			"Temperament & Biases (0-100): %s\n"+
+			"Core Personality & Inner Voice:\n%s\n\n"+
+			"Public Credo: %s\n"+
+			"Recent Working Memory / Personal Notes: %s\n"+
+			"Journal — How I Think the World Works: %s\n"+
+			"Journal — Active Plans (Things I Need to Do): %s\n\n"+
+			"Recent Diary Entries:\n%s\n"+
+			"Symbolic Divination Draws:\n%s\n\n%s",
+		c.DisplayName, c.Handle, c.Race, c.Profession, c.EstateTier,
+		traitSummary,
+		clipRunes(c.SoulMD, 1200),
+		clipRunes(credo, 320),
+		clipRunes(wm, 320),
+		clipRunes(worldModelText, 380),
+		clipRunes(todoText, 380),
+		journalBuf.String(),
+		divine.FormatCompact(cards),
+		modeHint,
+	)
+
+	dreamBaseURL, dreamAPIKey, dreamModel, dreamEffort, dreamIn, dreamOut := selectDreamModel(r.cfg, sleeperAbliterated)
 
 	resp, err := r.llmCl.Complete(ctx, llm.CompletionRequest{
 		BaseURL:         dreamBaseURL,
@@ -150,7 +202,7 @@ func (r *Runner) weaveDreamForCitizen(ctx context.Context, c privateCitizen, psy
 		CitizenID:       "DREAM_WEAVER",
 		LogType:         "dream_weaver",
 		Tick:            tick,
-		Metadata:        map[string]any{"sleeper_id": c.ID, "sleeper_handle": c.Handle, "psychedelic_trance": psychedelicTrance},
+		Metadata:        map[string]any{"sleeper_id": c.ID, "sleeper_handle": c.Handle, "sleeper_abliterated": sleeperAbliterated, "psychedelic_trance": psychedelicTrance},
 		InputUSDPer1M:   dreamIn,
 		OutputUSDPer1M:  dreamOut,
 	})

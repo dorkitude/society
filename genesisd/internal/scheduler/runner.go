@@ -898,11 +898,16 @@ type privateCitizen struct {
 			Ambition         int `json:"ambition"`
 			Cunning          int `json:"cunning"`
 			MoralFlexibility int `json:"moral_flexibility"`
+			Loyalty          int `json:"loyalty"`
+			Vindictiveness   int `json:"vindictiveness"`
+			RiskAppetite     int `json:"risk_appetite"`
 		} `json:"game_traits"`
 		ExtendedPersonality struct {
 			Machiavellianism int `json:"machiavellianism"`
 			StatusDrive      int `json:"status_drive"`
 			Authority        int `json:"authority"`
+			Altruism         int `json:"altruism"`
+			ConflictAppetite int `json:"conflict_appetite"`
 		} `json:"extended_personality"`
 	} `json:"genome"`
 	SoulMD        string          `json:"soul_md"`
@@ -1506,20 +1511,6 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	}
 	activeModsSummary, activeModsBanner := describeActiveSubstances(activePotions)
 
-	// Start the citizen's wake by having a NEUTRAL Dream-Weaver agent craft their waking dream
-	// (or full 7-card shamanic divination vision when under a Psychedelic Elixir!) from
-	// alan-botts/divine draws + their 2 most recent diary/journal entries.
-	// If a fresh Silent-Admin dream was implanted for tonight (and no psychedelic trance), keep it crisp and un-drowned.
-	if !hasFreshImplantedDream || hasPsych {
-		if wovenDream := r.weaveDreamForCitizen(ctx, c, hasPsych, tick); wovenDream != "" {
-			if dreamsText == "(Quiet, dreamless sleep)" {
-				dreamsText = wovenDream
-			} else {
-				dreamsText = dreamsText + "\n" + wovenDream
-			}
-		}
-	}
-
 	month := ledger.MonthKey(time.Now())
 	inflMult, err := r.led.PriceMultiplier(ctx, month)
 	if err != nil {
@@ -1651,6 +1642,20 @@ func (r *Runner) wakeCitizen(ctx context.Context, c privateCitizen, sharedDigest
 	effINT, effINTBreakdown := ComputeEffectiveINT(c.Genome.Stats.INT, equippedIntBonus, activePotions)
 	turnPlan := SelectTurnModelWithTraits(r.cfg, effINT, effINTBreakdown, c.Genome.ModelID, c.Genome.AdapterID, hasElixir, c.Genome.ExtendedPersonality.Machiavellianism, c.Genome.GameTraits.MoralFlexibility)
 	log.Printf("[tick %d] wake @%s effINT=%d (%s) -> %s [%s]", tick, c.Handle, turnPlan.EffectiveINT, turnPlan.Breakdown, turnPlan.ModelID, turnPlan.TierLabel)
+
+	// Weave the sleeper's nightly dream using their full psyche (Soul, biases, diaries, beliefs,
+	// working memory, and active plans). Whenever the sleeper is backed by an abliterated model,
+	// their Dream-Weaver runs on that same abliterated model so their subconscious isn't RLHF-sanitized.
+	sleeperAbliterated := strings.TrimSpace(r.cfg.VillainModel) != "" && turnPlan.ModelID == strings.TrimSpace(r.cfg.VillainModel)
+	if !hasFreshImplantedDream || hasPsych {
+		if wovenDream := r.weaveDreamForCitizen(ctx, c, worldModelText, todoText, sleeperAbliterated, hasPsych, tick); wovenDream != "" {
+			if dreamsText == "(Quiet, dreamless sleep)" {
+				dreamsText = wovenDream
+			} else {
+				dreamsText = dreamsText + "\n" + wovenDream
+			}
+		}
+	}
 	gearSummary := "Simple everyday tunic (visit the boutique with buy_item for vanity clothes or rare mild stat gear!)"
 	if len(gearParts) > 0 {
 		gearSummary = strings.Join(gearParts, "; ")

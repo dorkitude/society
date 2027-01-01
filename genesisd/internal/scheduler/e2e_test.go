@@ -360,10 +360,13 @@ func TestFullCivilizationEndToEnd(t *testing.T) {
 
 	// Verify paid_reflection (25) + daily aggregated civic land tax (ceil(owned/25) per day) debited credits from cit-0005!
 	bal5, _ := led.Balance(ctx, ledger.CitizenAccount("cit-0005"))
-	// In a 6-citizen society, cit-0005 inherits ~114 parcels => ceil(114/25) = 5 Ł/day * 5 days = 25 land tax.
-	// Started 200 + 5 ticks * 5 UBI = 225 - 25 paid reflection - land tax (<= 30) => strictly below 200 and >= 170!
-	if bal5 >= 200 || bal5 < 165 {
-		t.Fatalf("expected cit-0005 balance in [165, 199] after 25-credit paid reflection + aggregated land tax, got %d", bal5)
+	// If cit-0005 happened to be randomly assigned as the bill's skeptic, they also received ConBriefFeeCredits (+40..60).
+	maxExpected5 := int64(199)
+	if skepticID == "cit-0005" {
+		maxExpected5 += cfg.ConBriefFeeCredits + 30
+	}
+	if bal5 > maxExpected5 || bal5 < 165 {
+		t.Fatalf("expected cit-0005 balance in [165, %d] after 25-credit paid reflection + aggregated land tax (skeptic=%s), got %d", maxExpected5, skepticID, bal5)
 	}
 
 	// Verify merged Go code exists in the live fork & server is healthy.
